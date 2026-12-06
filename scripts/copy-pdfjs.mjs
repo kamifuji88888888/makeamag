@@ -3,15 +3,29 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const sourceDir = path.join(root, 'node_modules', 'pdfjs-dist', 'legacy', 'build')
+const pdfjsRoot = path.join(root, 'node_modules', 'pdfjs-dist')
+const sourceDir = path.join(pdfjsRoot, 'legacy', 'build')
 const targetDir = path.join(root, 'public', 'pdfjs')
 
-const pdfPkg = JSON.parse(
-  await fs.readFile(path.join(root, 'node_modules', 'pdfjs-dist', 'package.json'), 'utf8'),
-)
+const pdfPkg = JSON.parse(await fs.readFile(path.join(pdfjsRoot, 'package.json'), 'utf8'))
 const version = pdfPkg.version
 
 const files = ['pdf.min.mjs', 'pdf.worker.min.mjs']
+const assetDirs = ['wasm', 'iccs']
+
+async function copyDir(src, dest) {
+  await fs.mkdir(dest, { recursive: true })
+  const entries = await fs.readdir(src, { withFileTypes: true })
+  for (const entry of entries) {
+    const from = path.join(src, entry.name)
+    const to = path.join(dest, entry.name)
+    if (entry.isDirectory()) {
+      await copyDir(from, to)
+    } else {
+      await fs.copyFile(from, to)
+    }
+  }
+}
 
 await fs.mkdir(targetDir, { recursive: true })
 
@@ -19,12 +33,23 @@ for (const file of files) {
   await fs.copyFile(path.join(sourceDir, file), path.join(targetDir, file))
 }
 
+for (const dir of assetDirs) {
+  await copyDir(path.join(pdfjsRoot, dir), path.join(targetDir, dir))
+}
+
 const loaderContent = `import * as pdfjs from '/pdfjs/pdf.min.mjs?v=${version}'
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs?v=${version}'
 window.__makeamagPdfjs = pdfjs
+window.__makeamagPdfjsAssets = {
+  version: '${version}',
+  wasmUrl: '/pdfjs/wasm/',
+  iccUrl: '/pdfjs/iccs/',
+}
 `
 
 await fs.writeFile(path.join(root, 'public', 'pdfjs-loader.mjs'), loaderContent)
 
-console.log(`Copied ${files.join(', ')} to public/pdfjs/ (pdfjs-dist ${version})`)
+console.log(
+  `Copied ${files.join(', ')} + ${assetDirs.join(', ')} to public/pdfjs/ (pdfjs-dist ${version})`,
+)

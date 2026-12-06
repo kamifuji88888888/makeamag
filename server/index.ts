@@ -1508,8 +1508,11 @@ if (isProduction) {
   app.use(
     express.static(distPath, {
       setHeaders(res, filePath) {
-        if (filePath.endsWith('.mjs')) {
+        if (filePath.endsWith('.mjs') || filePath.endsWith('_nowasm_fallback.js')) {
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+        }
+        if (filePath.endsWith('.wasm')) {
+          res.setHeader('Content-Type', 'application/wasm')
         }
         if (filePath.includes(`${path.sep}pdfjs${path.sep}`) || filePath.endsWith('pdfjs-loader.mjs')) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')

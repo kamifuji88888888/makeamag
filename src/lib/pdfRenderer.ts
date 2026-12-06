@@ -7,6 +7,32 @@ type PdfJsModule = typeof PdfJs
 declare global {
   interface Window {
     __makeamagPdfjs?: PdfJsModule
+    __makeamagPdfjsAssets?: {
+      version?: string
+      wasmUrl?: string
+      iccUrl?: string
+    }
+  }
+}
+
+function pdfDocumentOptions(
+  source: { data: ArrayBuffer | Uint8Array } | { url: string },
+): Parameters<PdfJsModule['getDocument']>[0] {
+  const assets = typeof window !== 'undefined' ? window.__makeamagPdfjsAssets : undefined
+  const data =
+    'data' in source
+      ? source.data instanceof ArrayBuffer
+        ? new Uint8Array(source.data)
+        : source.data
+      : undefined
+
+  return {
+    ...('url' in source ? { url: source.url } : { data }),
+    useSystemFonts: true,
+    // Magazines often embed JPEG2000 / JBIG2 images; without these URLs pdf.js
+    // skips the images and leaves mostly blank pages with only vector text.
+    wasmUrl: assets?.wasmUrl ?? '/pdfjs/wasm/',
+    iccUrl: assets?.iccUrl ?? '/pdfjs/iccs/',
   }
 }
 
@@ -87,10 +113,7 @@ export function getReaderRenderOptions(pageCount = 0): RenderPdfOptions {
 
 async function loadPdf(data: ArrayBuffer) {
   const pdfjsLib = await getPdfJs()
-  return pdfjsLib.getDocument({
-    data,
-    useSystemFonts: true,
-  }).promise
+  return pdfjsLib.getDocument(pdfDocumentOptions({ data })).promise
 }
 
 function createPageCanvas(pageViewport: { width: number; height: number }) {
@@ -245,7 +268,7 @@ export async function renderPdfFromUrl(
   options?: RenderPdfOptions,
 ): Promise<PdfRenderResult> {
   const pdfjsLib = await getPdfJs()
-  const pdf = await pdfjsLib.getDocument({ url, useSystemFonts: true }).promise
+  const pdf = await pdfjsLib.getDocument(pdfDocumentOptions({ url })).promise
   try {
     return await renderPages(pdf, onProgress, options)
   } finally {
