@@ -276,7 +276,7 @@ export function FlipbookControls({
               : 'Publishing…'
             : flipbookId
               ? 'Update'
-              : 'Share'}
+              : 'Publish'}
         </button>
       )}
 
