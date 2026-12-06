@@ -3,6 +3,7 @@ import { displayTitle } from '../../shared/flipbook'
 import type { LibraryEntry, LibraryFolder, LibraryFolderFilter } from '../lib/libraryStorage'
 import { getShareCoverUrl } from '../lib/api'
 import { HoverTip } from './HoverTip'
+import { ConfirmDialog } from './ConfirmDialog'
 import { ConfirmReplacePdfDialog } from './ConfirmReplacePdfDialog'
 
 interface FlipbookLibraryProps {
@@ -96,6 +97,7 @@ export function FlipbookLibrary({
   const reuploadInputRef = useRef<HTMLInputElement>(null)
   const reuploadEntryRef = useRef<LibraryEntry | null>(null)
   const [pendingReupload, setPendingReupload] = useState<LibraryEntry | null>(null)
+  const [pendingRemove, setPendingRemove] = useState<LibraryEntry | null>(null)
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const dragIdRef = useRef<string | null>(null)
@@ -214,6 +216,27 @@ export function FlipbookLibrary({
           }
           onCancel={() => setPendingReupload(null)}
           onChoosePdf={chooseReuploadPdf}
+        />
+      )}
+      {pendingRemove && (
+        <ConfirmDialog
+          title={
+            pendingRemove.type === 'published'
+              ? `Delete “${pendingRemove.fileName}” permanently?`
+              : `Remove draft “${pendingRemove.fileName}”?`
+          }
+          message={
+            pendingRemove.type === 'published'
+              ? 'This removes it from My flipbooks and deletes the published magazine. The share link will stop working.'
+              : 'This removes it from My flipbooks.'
+          }
+          confirmLabel={pendingRemove.type === 'published' ? 'Delete' : 'Remove'}
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            const id = pendingRemove.id
+            setPendingRemove(null)
+            onRemove(id)
+          }}
         />
       )}
       <div className="mb-4 flex items-end justify-between gap-4">
@@ -486,7 +509,7 @@ export function FlipbookLibrary({
                   )}
                   <button
                     type="button"
-                    onClick={() => onRemove(entry.id)}
+                    onClick={() => setPendingRemove(entry)}
                     aria-label={`Remove ${entry.fileName}`}
                     className="apple-btn-ghost text-apple-muted hover:text-red-500"
                   >

@@ -140,11 +140,6 @@ export function useFlipbookLibrary() {
     if (!entry) return
 
     if (entry.type === 'published' && entry.flipbookId) {
-      const ok = window.confirm(
-        `Delete “${entry.fileName}” permanently?\n\nThis removes it from My flipbooks and deletes the published magazine. The share link will stop working.`,
-      )
-      if (!ok) return
-
       try {
         await deleteFlipbook(entry.flipbookId)
       } catch (error) {
@@ -157,8 +152,6 @@ export function useFlipbookLibrary() {
       }
       dismissPublishedFlipbook(entry.flipbookId)
     } else if (entry.type === 'draft') {
-      const ok = window.confirm(`Remove draft “${entry.fileName}” from My flipbooks?`)
-      if (!ok) return
       await deleteDraftPdf(id)
     }
 
