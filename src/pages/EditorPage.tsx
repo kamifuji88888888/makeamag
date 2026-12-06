@@ -42,6 +42,7 @@ import { useAuth } from '../context/AuthContext'
 import { extractPdfOutline, renderPdfFromBuffer, renderPdfToImages } from '../lib/pdfRenderer'
 import { syncShareCover } from '../lib/shareCover'
 import { createThumbnailFromDataUrl } from '../lib/thumbnail'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FlipbookLibrary } from '../components/FlipbookLibrary'
 import { FlipbookViewer } from '../components/FlipbookViewer'
 import { LoadingProgress } from '../components/LoadingProgress'
@@ -151,6 +152,7 @@ export function EditorPage() {
   const [isPublishing, setIsPublishing] = useState(false)
   const [isReplacingPdf, setIsReplacingPdf] = useState(false)
   const [showLibrary, setShowLibrary] = useState(false)
+  const [showNewMagazineConfirm, setShowNewMagazineConfirm] = useState(false)
   const [libraryLoadingId, setLibraryLoadingId] = useState<string | null>(null)
   const [libraryShare, setLibraryShare] = useState<{
     entryId: string
@@ -999,13 +1001,16 @@ export function EditorPage() {
 
   const handleUploadNew = useCallback(() => {
     if (state.status === 'ready' && state.flipbookId) {
-      const ok = window.confirm(
-        'Start a new magazine?\n\nThis does not replace the one you have open. To keep the same share link, use Publisher → Details → Replace PDF instead.',
-      )
-      if (!ok) return
+      setShowNewMagazineConfirm(true)
+      return
     }
     setState({ status: 'idle' })
   }, [state])
+
+  const confirmUploadNew = useCallback(() => {
+    setShowNewMagazineConfirm(false)
+    setState({ status: 'idle' })
+  }, [])
 
   const handleRefreshPages = useCallback(async () => {
     if (state.status !== 'ready') return
@@ -1444,6 +1449,16 @@ export function EditorPage() {
           message={upgradePrompt.message}
           feature={upgradePrompt.feature}
           onClose={() => setUpgradePrompt(null)}
+        />
+      )}
+
+      {showNewMagazineConfirm && (
+        <ConfirmDialog
+          title="Start a new magazine?"
+          message="This does not replace the one you have open. To keep the same share link, use Publisher → Details → Replace PDF instead."
+          confirmLabel="OK"
+          onConfirm={confirmUploadNew}
+          onCancel={() => setShowNewMagazineConfirm(false)}
         />
       )}
 
