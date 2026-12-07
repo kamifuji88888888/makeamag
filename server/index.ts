@@ -1514,7 +1514,10 @@ if (isProduction) {
         if (filePath.endsWith('.wasm')) {
           res.setHeader('Content-Type', 'application/wasm')
         }
-        if (filePath.includes(`${path.sep}pdfjs${path.sep}`) || filePath.endsWith('pdfjs-loader.mjs')) {
+        if (filePath.endsWith('pdfjs-loader.mjs')) {
+          // Loader URL is versioned in query string; avoid long-lived edge caches of stale loaders.
+          res.setHeader('Cache-Control', 'public, max-age=300')
+        } else if (filePath.includes(`${path.sep}pdfjs${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
         }
       },

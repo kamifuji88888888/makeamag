@@ -7,6 +7,9 @@ const pdfjsRoot = path.join(root, 'node_modules', 'pdfjs-dist')
 const sourceDir = path.join(pdfjsRoot, 'legacy', 'build')
 const targetDir = path.join(root, 'public', 'pdfjs')
 
+// Bump when loader/asset wiring changes but pdfjs-dist version does not.
+const ASSETS_REV = 'img2'
+
 const pdfPkg = JSON.parse(await fs.readFile(path.join(pdfjsRoot, 'package.json'), 'utf8'))
 const version = pdfPkg.version
 
@@ -43,13 +46,19 @@ pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs?v=${version}'
 window.__makeamagPdfjs = pdfjs
 window.__makeamagPdfjsAssets = {
   version: '${version}',
-  wasmUrl: '/pdfjs/wasm/',
-  iccUrl: '/pdfjs/iccs/',
+  rev: '${ASSETS_REV}',
+  // Absolute URLs so the pdf.js worker resolves JPEG2000/JBIG2 decoders reliably.
+  wasmUrl: new URL('/pdfjs/wasm/', window.location.origin).href,
+  iccUrl: new URL('/pdfjs/iccs/', window.location.origin).href,
 }
 `
 
 await fs.writeFile(path.join(root, 'public', 'pdfjs-loader.mjs'), loaderContent)
+await fs.writeFile(
+  path.join(root, 'public', 'pdfjs', 'assets-rev.json'),
+  `${JSON.stringify({ version, rev: ASSETS_REV }, null, 2)}\n`,
+)
 
 console.log(
-  `Copied ${files.join(', ')} + ${assetDirs.join(', ')} to public/pdfjs/ (pdfjs-dist ${version})`,
+  `Copied ${files.join(', ')} + ${assetDirs.join(', ')} to public/pdfjs/ (pdfjs-dist ${version}, assets ${ASSETS_REV})`,
 )

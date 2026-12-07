@@ -9,30 +9,48 @@ declare global {
     __makeamagPdfjs?: PdfJsModule
     __makeamagPdfjsAssets?: {
       version?: string
+      rev?: string
       wasmUrl?: string
       iccUrl?: string
     }
   }
 }
 
+function absoluteAssetUrl(pathWithSlash: string) {
+  if (typeof window === 'undefined') return pathWithSlash
+  return new URL(pathWithSlash, window.location.origin).href
+}
+
+function ownedPdfBytes(data: ArrayBuffer | Uint8Array): Uint8Array {
+  // Copy so the worker can transfer the buffer without detaching caller memory.
+  return data instanceof Uint8Array ? data.slice() : new Uint8Array(data.slice(0))
+}
+
 function pdfDocumentOptions(
   source: { data: ArrayBuffer | Uint8Array } | { url: string },
 ): Parameters<PdfJsModule['getDocument']>[0] {
   const assets = typeof window !== 'undefined' ? window.__makeamagPdfjsAssets : undefined
-  const data =
-    'data' in source
-      ? source.data instanceof ArrayBuffer
-        ? new Uint8Array(source.data)
-        : source.data
-      : undefined
+  const wasmUrl = assets?.wasmUrl ?? absoluteAssetUrl('/pdfjs/wasm/')
+  const iccUrl = assets?.iccUrl ?? absoluteAssetUrl('/pdfjs/iccs/')
 
   return {
-    ...('url' in source ? { url: source.url } : { data }),
+    ...('url' in source ? { url: source.url } : { data: ownedPdfBytes(source.data) }),
     useSystemFonts: true,
+    useWasm: true,
     // Magazines often embed JPEG2000 / JBIG2 images; without these URLs pdf.js
     // skips the images and leaves mostly blank pages with only vector text.
-    wasmUrl: assets?.wasmUrl ?? '/pdfjs/wasm/',
-    iccUrl: assets?.iccUrl ?? '/pdfjs/iccs/',
+    wasmUrl,
+    iccUrl,
+  }
+}
+
+async function ensureImageDecoders(wasmUrl: string) {
+  const openJpegUrl = new URL('openjpeg.wasm', wasmUrl).href
+  const response = await fetch(openJpegUrl, { cache: 'force-cache' })
+  if (!response.ok) {
+    throw new Error(
+      'PDF image decoder failed to load. Hard-refresh the page (Cmd+Shift+R) and try uploading again.',
+    )
   }
 }
 
@@ -113,7 +131,11 @@ export function getReaderRenderOptions(pageCount = 0): RenderPdfOptions {
 
 async function loadPdf(data: ArrayBuffer) {
   const pdfjsLib = await getPdfJs()
-  return pdfjsLib.getDocument(pdfDocumentOptions({ data })).promise
+  const options = pdfDocumentOptions({ data })
+  if (typeof options.wasmUrl === 'string') {
+    await ensureImageDecoders(options.wasmUrl)
+  }
+  return pdfjsLib.getDocument(options).promise
 }
 
 function createPageCanvas(pageViewport: { width: number; height: number }) {
@@ -155,6 +177,13 @@ function canvasToDataUrl(canvas: HTMLCanvasElement, jpegQuality = 0.88): string 
   return canvas.toDataURL('image/png')
 }
 
+function looksLikeMissingImages(dataUrl: string, width: number, height: number) {
+  // JPEG2000 failures leave nearly empty JPEGs (vector text only) for photo pages.
+  const approxBytes = Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75)
+  const megapixels = (width * height) / 1_000_000
+  return megapixels >= 0.4 && approxBytes > 0 && approxBytes < 90_000
+}
+
 async function renderPageToDataUrl(
   page: PdfJs.PDFPageProxy,
   pageViewport: ReturnType<PdfJs.PDFPageProxy['getViewport']>,
@@ -167,7 +196,7 @@ async function renderPageToDataUrl(
     canvas: renderCanvas,
     canvasContext: renderContext,
     viewport: pageViewport,
-    intent: 'print',
+    intent: 'display',
     annotationMode: pdfjsLib.AnnotationMode.DISABLE,
     background: '#ffffff',
   })
@@ -217,7 +246,13 @@ async function renderPages(
     try {
       const page = await pdf.getPage(pageNum)
       const pageViewport = page.getViewport({ scale })
-      images.push(await renderPageToDataUrl(page, pageViewport, jpegQuality))
+      const dataUrl = await renderPageToDataUrl(page, pageViewport, jpegQuality)
+      if (pageNum === 1 && looksLikeMissingImages(dataUrl, pageViewport.width, pageViewport.height)) {
+        throw new Error(
+          'Photos in this PDF did not render (JPEG2000 decoder). Hard-refresh the page (Cmd+Shift+R), then upload again.',
+        )
+      }
+      images.push(dataUrl)
       try {
         pageTexts.push(await extractPageText(page))
       } catch {
@@ -268,7 +303,11 @@ export async function renderPdfFromUrl(
   options?: RenderPdfOptions,
 ): Promise<PdfRenderResult> {
   const pdfjsLib = await getPdfJs()
-  const pdf = await pdfjsLib.getDocument(pdfDocumentOptions({ url })).promise
+  const optionsWithAssets = pdfDocumentOptions({ url })
+  if (typeof optionsWithAssets.wasmUrl === 'string') {
+    await ensureImageDecoders(optionsWithAssets.wasmUrl)
+  }
+  const pdf = await pdfjsLib.getDocument(optionsWithAssets).promise
   try {
     return await renderPages(pdf, onProgress, options)
   } finally {
