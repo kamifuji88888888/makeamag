@@ -230,7 +230,7 @@ export function FlipbookLibrary({
               ? 'This removes it from My flipbooks and deletes the published magazine. The share link will stop working.'
               : 'This removes it from My flipbooks.'
           }
-          confirmLabel={pendingRemove.type === 'published' ? 'Delete' : 'Remove'}
+          confirmLabel="OK"
           onCancel={() => setPendingRemove(null)}
           onConfirm={() => {
             const id = pendingRemove.id

@@ -1,3 +1,6 @@
+import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
+
 interface ConfirmDialogProps {
   title: string
   message?: string
@@ -15,13 +18,27 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  return (
-    <div className="apple-modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4">
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onCancel])
+
+  return createPortal(
+    <div className="apple-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <button
+        type="button"
+        className="absolute inset-0 cursor-default"
+        aria-label="Dismiss"
+        onClick={onCancel}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
-        className="apple-modal w-full max-w-md"
+        className="apple-modal relative z-[1] w-full max-w-md"
       >
         <div className="px-6 py-5">
           <h3
@@ -43,6 +60,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
