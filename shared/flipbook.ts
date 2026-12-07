@@ -102,8 +102,12 @@ export interface CapturedLead {
 }
 
 export type FlipbookVisibility = 'public' | 'unlisted'
+export type ContentRating = 'standard' | 'mature'
+export type ModerationStatus = 'active' | 'hidden'
 
 export const DEFAULT_VISIBILITY: FlipbookVisibility = 'public'
+export const DEFAULT_CONTENT_RATING: ContentRating = 'standard'
+export const DEFAULT_MODERATION_STATUS: ModerationStatus = 'active'
 
 export interface FlipbookPublicMeta {
   id: string
@@ -113,6 +117,10 @@ export interface FlipbookPublicMeta {
   createdAt: string
   videoEmbeds: VideoEmbed[]
   visibility: FlipbookVisibility
+  /** Publisher self-tag for adult/mature editorial vs standard magazines. */
+  contentRating: ContentRating
+  /** Platform moderation state; hidden flipbooks are unavailable to readers. */
+  moderationStatus: ModerationStatus
   isPasswordProtected: boolean
   hasSubscriberAccess: boolean
   publication: PublicationInfo
@@ -144,6 +152,8 @@ export interface FlipbookStoredMeta extends Omit<FlipbookPublicMeta, 'shortId'> 
   pdfSizeBytes?: number
   /** Page count from the publisher client (for library list display). */
   pageCount?: number
+  moderatedAt?: string
+  moderatedReason?: string
 }
 
 export const DEFAULT_PUBLICATION: PublicationInfo = {
@@ -447,10 +457,29 @@ export function normalizeVisibility(value?: string | null): FlipbookVisibility {
   return value === 'unlisted' ? 'unlisted' : 'public'
 }
 
-export function shouldNoindexFlipbook(
-  meta: Pick<FlipbookPublicMeta, 'visibility' | 'isPasswordProtected'>,
+export function normalizeContentRating(value?: string | null): ContentRating {
+  return value === 'mature' ? 'mature' : 'standard'
+}
+
+export function normalizeModerationStatus(value?: string | null): ModerationStatus {
+  return value === 'hidden' ? 'hidden' : 'active'
+}
+
+export function isFlipbookPubliclyAvailable(
+  meta: Pick<FlipbookPublicMeta | FlipbookStoredMeta, 'moderationStatus'>,
 ): boolean {
-  return meta.visibility === 'unlisted' || meta.isPasswordProtected
+  return normalizeModerationStatus(meta.moderationStatus) === 'active'
+}
+
+export function shouldNoindexFlipbook(
+  meta: Pick<FlipbookPublicMeta, 'visibility' | 'isPasswordProtected' | 'contentRating' | 'moderationStatus'>,
+): boolean {
+  return (
+    meta.visibility === 'unlisted' ||
+    meta.isPasswordProtected ||
+    normalizeContentRating(meta.contentRating) === 'mature' ||
+    normalizeModerationStatus(meta.moderationStatus) === 'hidden'
+  )
 }
 
 export function toPublicMeta(meta: FlipbookStoredMeta): FlipbookPublicMeta {
@@ -461,6 +490,8 @@ export function toPublicMeta(meta: FlipbookStoredMeta): FlipbookPublicMeta {
     createdAt: meta.createdAt,
     videoEmbeds: meta.videoEmbeds ?? [],
     visibility: normalizeVisibility(meta.visibility),
+    contentRating: normalizeContentRating(meta.contentRating),
+    moderationStatus: normalizeModerationStatus(meta.moderationStatus),
     isPasswordProtected: Boolean(meta.passwordHash),
     hasSubscriberAccess: Boolean(meta.subscriberAccessHash),
     publication: normalizePublication(meta.publication),

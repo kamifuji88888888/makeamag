@@ -3,9 +3,15 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useFlipbookLoader } from '../hooks/useFlipbookLoader'
 import { FlipbookViewer } from '../components/FlipbookViewer'
 import { LoadingProgress } from '../components/LoadingProgress'
+import { MatureContentGate } from '../components/MatureContentGate'
 import { PasswordGate } from '../components/PasswordGate'
 import { brandingScopeStyle } from '../lib/branding'
-import { sharePathId } from '../../shared/flipbook'
+import {
+  getSafeModeEnabled,
+  hasUnlockedMatureFlipbook,
+  unlockMatureFlipbook,
+} from '../lib/safeMode'
+import { displayTitle, sharePathId } from '../../shared/flipbook'
 import { useFlipbookDocumentMeta } from '../lib/flipbookDocumentMeta'
 import { verifyStripeSession } from '../lib/api'
 
@@ -16,6 +22,13 @@ export function EmbedPage() {
     searchParams.get('chrome') === '0' || searchParams.get('chrome') === 'false'
   const { state, handleUnlock, handleMonetizationUnlock, handleLeadCaptureSubmit } = useFlipbookLoader(id)
   const [stripeUnlocked, setStripeUnlocked] = useState(false)
+  const [matureUnlocked, setMatureUnlocked] = useState(() =>
+    Boolean(id && hasUnlockedMatureFlipbook(id)),
+  )
+
+  useEffect(() => {
+    setMatureUnlocked(Boolean(id && hasUnlockedMatureFlipbook(id)))
+  }, [id])
 
   const publicPathId =
     state.status === 'ready'
@@ -45,6 +58,14 @@ export function EmbedPage() {
         : state.status === 'locked'
           ? state.meta.visibility
           : 'public',
+    contentRating:
+      state.status === 'ready'
+        ? state.contentRating
+        : state.status === 'locked'
+          ? state.meta.contentRating
+          : 'standard',
+    moderationStatus:
+      state.status === 'locked' ? state.meta.moderationStatus : 'active',
     isPasswordProtected:
       state.status === 'ready'
         ? state.isPasswordProtected
@@ -114,6 +135,26 @@ export function EmbedPage() {
   const chromeHidden = hideChrome || state.branding.hidePlatformChrome
   const pageParam = Number(searchParams.get('page'))
   const initialPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : undefined
+  const title = displayTitle({ fileName: state.fileName, publication: state.publication })
+  const needsMatureGate =
+    state.contentRating === 'mature' &&
+    getSafeModeEnabled() &&
+    !matureUnlocked &&
+    !(id && hasUnlockedMatureFlipbook(id))
+
+  if (needsMatureGate) {
+    return (
+      <div className="embed-root flex h-full min-h-[400px] items-center justify-center bg-apple-bg px-4">
+        <MatureContentGate
+          title={title}
+          onContinue={() => {
+            if (id) unlockMatureFlipbook(id)
+            setMatureUnlocked(true)
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div
@@ -142,6 +183,7 @@ export function EmbedPage() {
         leadCaptureUnlocked={state.leadCaptureUnlocked}
         pageTexts={state.pageTexts}
         visibility={state.visibility}
+        contentRating={state.contentRating}
         isPasswordProtected={state.isPasswordProtected}
         onMonetizationUnlock={handleMonetizationUnlock}
         onLeadCaptureSubmit={handleLeadCaptureSubmit}

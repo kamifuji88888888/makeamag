@@ -10,6 +10,7 @@ import { planLimitMessage, sanitizeBrandingForPlan, sanitizeLeadCaptureForPlan, 
 import { getBillingAccountId } from '../lib/billingStorage'
 import type {
   BrandingConfig,
+  ContentRating,
   FlipbookPublicMeta,
   FlipbookVisibility,
   LeadCaptureConfig,
@@ -21,7 +22,7 @@ import type {
   TocEntry,
   VideoEmbed,
 } from '../../shared/flipbook'
-import { DEFAULT_BRANDING, DEFAULT_LEAD_CAPTURE, DEFAULT_MONETIZATION, DEFAULT_POP_UP_PANEL_STYLE, DEFAULT_PUBLICATION, DEFAULT_VISIBILITY, normalizeBranding, normalizeLeadCapture, normalizeMonetization, normalizePopUpPanelStyle, normalizePublication, normalizeVisibility, sharePathId } from '../../shared/flipbook'
+import { DEFAULT_BRANDING, DEFAULT_CONTENT_RATING, DEFAULT_LEAD_CAPTURE, DEFAULT_MONETIZATION, DEFAULT_POP_UP_PANEL_STYLE, DEFAULT_PUBLICATION, DEFAULT_VISIBILITY, normalizeBranding, normalizeContentRating, normalizeLeadCapture, normalizeMonetization, normalizePopUpPanelStyle, normalizePublication, normalizeVisibility, sharePathId } from '../../shared/flipbook'
 import {
   deleteFlipbookLogo,
   fetchFlipbook,
@@ -93,6 +94,7 @@ type ReadyState = {
   subscriberAccessCode: string
   shareUrl: string | null
   visibility: FlipbookVisibility
+  contentRating: ContentRating
   isPasswordProtected: boolean
   publishPassword?: string
 }
@@ -126,6 +128,7 @@ function publisherPayload(state: ReadyState, planId: PlanId) {
     monetization: sanitizeMonetizationForPlan(state.monetization, planId),
     leadCapture: sanitizeLeadCaptureForPlan(state.leadCapture, planId),
     visibility: state.visibility,
+    contentRating: state.contentRating,
     ...(state.subscriberAccessCode.trim()
       ? { subscriberAccessCode: state.subscriberAccessCode.trim() }
       : {}),
@@ -144,6 +147,7 @@ function libraryPublisherPatch(state: ReadyState) {
     monetization: state.monetization,
     leadCapture: state.leadCapture,
     visibility: state.visibility,
+    contentRating: state.contentRating,
   }
 }
 
@@ -311,6 +315,7 @@ export function EditorPage() {
           subscriberAccessCode: '',
           shareUrl: null,
           visibility: DEFAULT_VISIBILITY,
+          contentRating: DEFAULT_CONTENT_RATING,
           isPasswordProtected: false,
         })
       } catch (error) {
@@ -368,6 +373,7 @@ export function EditorPage() {
             subscriberAccessCode: '',
             shareUrl: null,
             visibility: entry.visibility ?? DEFAULT_VISIBILITY,
+            contentRating: entry.contentRating ?? DEFAULT_CONTENT_RATING,
             isPasswordProtected: false,
           })
         } else if (entry.flipbookId) {
@@ -417,6 +423,7 @@ export function EditorPage() {
             subscriberAccessCode: '',
             shareUrl: getShareUrl(sharePathId(meta), meta.branding),
             visibility: normalizeVisibility(meta.visibility),
+            contentRating: normalizeContentRating(meta.contentRating),
             isPasswordProtected: meta.isPasswordProtected,
           })
           void syncShareCover(meta.id, result.images[0])
@@ -852,6 +859,7 @@ export function EditorPage() {
         let leadCapture = normalizeLeadCapture(entry.leadCapture)
         let hasSubscriberAccess = false
         let visibility = entry.visibility ?? DEFAULT_VISIBILITY
+        let contentRating = entry.contentRating ?? DEFAULT_CONTENT_RATING
         let isPasswordProtected = entry.isPasswordProtected
 
         if (published && entry.flipbookId) {
@@ -876,6 +884,7 @@ export function EditorPage() {
           leadCapture = normalizeLeadCapture(existingMeta.leadCapture)
           hasSubscriberAccess = existingMeta.hasSubscriberAccess
           visibility = normalizeVisibility(existingMeta.visibility)
+          contentRating = normalizeContentRating(existingMeta.contentRating)
           isPasswordProtected = existingMeta.isPasswordProtected
           setState({
             status: 'loading',
@@ -945,6 +954,7 @@ export function EditorPage() {
           subscriberAccessCode: '',
           shareUrl: nextShareUrl,
           visibility,
+          contentRating,
           isPasswordProtected,
         }
 
@@ -1102,6 +1112,25 @@ export function EditorPage() {
     [library],
   )
 
+  const handleContentRatingChange = useCallback(
+    (contentRating: ContentRating) => {
+      setState((prev) => {
+        if (prev.status !== 'ready') return prev
+
+        const next = { ...prev, contentRating }
+
+        if (prev.flipbookId) {
+          void updateFlipbook(prev.flipbookId, { contentRating }).catch(() => {})
+        }
+
+        library.bumpUpdated(prev.libraryEntryId, { contentRating })
+
+        return next
+      })
+    },
+    [library],
+  )
+
   const handleLibraryPublish = useCallback(
     (entry: LibraryEntry) => {
       if (entry.type !== 'draft') return
@@ -1181,6 +1210,7 @@ export function EditorPage() {
             shareUrl: getShareUrl(sharePathId(meta), meta.branding),
             isPasswordProtected: meta.isPasswordProtected,
             visibility: normalizeVisibility(meta.visibility),
+            contentRating: normalizeContentRating(meta.contentRating),
           })
         }
       } catch (error) {
@@ -1429,6 +1459,7 @@ export function EditorPage() {
               subscriberAccessCode={state.subscriberAccessCode}
               shareUrl={state.shareUrl}
               visibility={state.visibility}
+              contentRating={state.contentRating}
               isPasswordProtected={state.isPasswordProtected}
               isPublishing={isPublishing}
               onUploadNew={handleUploadNew}
@@ -1452,6 +1483,7 @@ export function EditorPage() {
               pdfActionBusy={isReplacingPdf}
               onPasswordChange={handlePasswordChange}
               onVisibilityChange={handleVisibilityChange}
+              onContentRatingChange={handleContentRatingChange}
               canPasswordProtect={plan.can('passwordProtection')}
               canVideoEmbeds={plan.can('videoEmbeds')}
               canAnalytics={plan.can('analytics')}

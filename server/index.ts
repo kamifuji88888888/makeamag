@@ -7,10 +7,12 @@ import { fileURLToPath } from 'url'
 import type { AnalyticsEventInput } from '../shared/analytics.js'
 import type {
   BrandingConfig,
+  ContentRating,
   FlipbookStoredMeta,
   FlipbookVisibility,
   LeadCaptureConfig,
   LinkHotspot,
+  ModerationStatus,
   MonetizationConfig,
   PopUpPanel,
   PopUpPanelStyle,
@@ -21,12 +23,17 @@ import type {
 import { createShortId, isLikelyShortId } from '../shared/shortId.js'
 import {
   DEFAULT_BRANDING,
+  DEFAULT_CONTENT_RATING,
   DEFAULT_LEAD_CAPTURE,
+  DEFAULT_MODERATION_STATUS,
   DEFAULT_MONETIZATION,
   DEFAULT_PUBLICATION,
+  isFlipbookPubliclyAvailable,
   isValidDomain,
   normalizeBranding,
+  normalizeContentRating,
   normalizeLeadCapture,
+  normalizeModerationStatus,
   normalizeMonetization,
   normalizePopUpPanelStyle,
   normalizePopUpPanels,
@@ -59,6 +66,7 @@ import { createUsersStore, type UserRecord } from './users.js'
 import { createDomainRegistry } from './domains.js'
 import { createAnalyticsStore } from './analytics.js'
 import { createLeadsStore, isValidLeadEmail } from './leads.js'
+import { createReportsStore } from './reports.js'
 import { createStorage } from './storage/index.js'
 import { createShortIdRegistry } from './shortIds.js'
 import { buildAdminMetrics, isAdminAuthorized } from './adminMetrics.js'
@@ -95,7 +103,19 @@ const domains = createDomainRegistry(DATA_DIR)
 const shortIds = createShortIdRegistry(DATA_DIR)
 const analytics = createAnalyticsStore(DATA_DIR)
 const leads = createLeadsStore(DATA_DIR)
+const reports = createReportsStore(DATA_DIR)
 const users = createUsersStore(DATA_DIR)
+
+function respondIfUnavailable(
+  meta: FlipbookStoredMeta,
+  res: { status: (code: number) => { json: (body: unknown) => void } },
+  session?: ReturnType<typeof readSessionFromRequest>,
+): boolean {
+  if (isFlipbookPubliclyAvailable(meta)) return false
+  if (session && canEditFlipbook(meta, session)) return false
+  res.status(404).json({ error: 'This magazine is unavailable' })
+  return true
+}
 
 async function allocateUniqueShortId(): Promise<string> {
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -657,6 +677,9 @@ app.post('/api/flipbooks', upload.single('pdf'), async (req, res) => {
     const visibility = normalizeVisibility(
       typeof req.body.visibility === 'string' ? req.body.visibility : undefined,
     )
+    const contentRating = normalizeContentRating(
+      typeof req.body.contentRating === 'string' ? req.body.contentRating : undefined,
+    )
     const pageCount = parsePageCount(req.body.pageCount)
     const session = readSessionFromRequest(req)
     const billingAccountId = billingAccountForSession(
@@ -681,6 +704,8 @@ app.post('/api/flipbooks', upload.single('pdf'), async (req, res) => {
       monetization,
       leadCapture,
       visibility,
+      contentRating,
+      moderationStatus: DEFAULT_MODERATION_STATUS,
       pdfKey,
       pdfSizeBytes: req.file.size,
       ...(pageCount ? { pageCount } : {}),
@@ -714,6 +739,8 @@ app.get('/api/flipbooks/:id', async (req, res) => {
     res.status(404).json({ error: 'Flipbook not found' })
     return
   }
+  const session = readSessionFromRequest(req)
+  if (respondIfUnavailable(meta, res, session)) return
   res.json(toPublicMeta(meta))
 })
 
@@ -723,6 +750,7 @@ app.post('/api/flipbooks/:id/unlock', async (req, res) => {
     res.status(404).json({ error: 'Flipbook not found' })
     return
   }
+  if (respondIfUnavailable(meta, res, readSessionFromRequest(req))) return
 
   if (!meta.passwordHash) {
     res.json({ accessToken: createAccessToken(meta.id) })
@@ -813,6 +841,7 @@ app.get('/api/flipbooks/:id/pdf', async (req, res) => {
   }
 
   const session = readSessionFromRequest(req)
+  if (respondIfUnavailable(meta, res, session)) return
   if (!canAccessPdf(meta, req, session)) {
     res.status(401).json({ error: 'Password required' })
     return
@@ -899,6 +928,7 @@ app.patch('/api/flipbooks/:id', async (req, res) => {
     subscriberAccessCode,
     removeSubscriberAccess,
     visibility,
+    contentRating,
     pageCount: pageCountRaw,
   } = req.body as {
     videoEmbeds?: VideoEmbed[]
@@ -916,6 +946,7 @@ app.patch('/api/flipbooks/:id', async (req, res) => {
     subscriberAccessCode?: string
     removeSubscriberAccess?: boolean
     visibility?: FlipbookVisibility
+    contentRating?: ContentRating
     pageCount?: number | string
   }
 
@@ -997,6 +1028,17 @@ app.patch('/api/flipbooks/:id', async (req, res) => {
     meta.visibility = normalizeVisibility(visibility)
   }
 
+  if (contentRating !== undefined) {
+    meta.contentRating = normalizeContentRating(contentRating)
+  }
+
+  if (meta.contentRating === undefined) {
+    meta.contentRating = DEFAULT_CONTENT_RATING
+  }
+  if (meta.moderationStatus === undefined) {
+    meta.moderationStatus = DEFAULT_MODERATION_STATUS
+  }
+
   const pageCount = parsePageCount(pageCountRaw)
   if (pageCount) {
     meta.pageCount = pageCount
@@ -1059,6 +1101,94 @@ app.get('/api/admin/metrics', async (req, res) => {
     const message = error instanceof Error ? error.message : 'Failed to load admin metrics'
     res.status(500).json({ error: message })
   }
+})
+
+app.post('/api/reports', async (req, res) => {
+  try {
+    const body = req.body as {
+      flipbookId?: string
+      url?: string
+      reason?: string
+      details?: string
+      email?: string
+    }
+    const flipbookId = typeof body.flipbookId === 'string' ? body.flipbookId.trim() : ''
+    const url = typeof body.url === 'string' ? body.url.trim() : ''
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
+    if (!flipbookId || !url || !reason) {
+      res.status(400).json({ error: 'flipbookId, url, and reason are required' })
+      return
+    }
+
+    const report = await reports.addReport({
+      flipbookId,
+      url,
+      reason,
+      details: typeof body.details === 'string' ? body.details : undefined,
+      email: typeof body.email === 'string' ? body.email : undefined,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+    })
+    res.status(201).json({ ok: true, id: report.id })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to submit report'
+    res.status(500).json({ error: message })
+  }
+})
+
+app.get('/api/admin/reports', async (req, res) => {
+  const session = readSessionFromRequest(req)
+  if (!isAdminAuthorized(req.headers.authorization, process.env.ADMIN_SECRET, session?.email)) {
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+  const limit = Number(req.query.limit)
+  const list = await reports.listReports(Number.isFinite(limit) ? limit : 100)
+  res.json({ reports: list })
+})
+
+app.post('/api/admin/flipbooks/:id/hide', async (req, res) => {
+  const session = readSessionFromRequest(req)
+  if (!isAdminAuthorized(req.headers.authorization, process.env.ADMIN_SECRET, session?.email)) {
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+
+  const meta = await resolveFlipbookMeta(req.params.id)
+  if (!meta) {
+    res.status(404).json({ error: 'Flipbook not found' })
+    return
+  }
+
+  const reason =
+    typeof (req.body as { reason?: string })?.reason === 'string'
+      ? (req.body as { reason: string }).reason.trim()
+      : 'Policy violation'
+
+  meta.moderationStatus = 'hidden' satisfies ModerationStatus
+  meta.moderatedAt = new Date().toISOString()
+  meta.moderatedReason = reason.slice(0, 500) || 'Policy violation'
+  await storage.saveMeta(meta)
+  res.json(toPublicMeta(meta))
+})
+
+app.post('/api/admin/flipbooks/:id/unhide', async (req, res) => {
+  const session = readSessionFromRequest(req)
+  if (!isAdminAuthorized(req.headers.authorization, process.env.ADMIN_SECRET, session?.email)) {
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+
+  const meta = await resolveFlipbookMeta(req.params.id)
+  if (!meta) {
+    res.status(404).json({ error: 'Flipbook not found' })
+    return
+  }
+
+  meta.moderationStatus = 'active'
+  delete meta.moderatedAt
+  delete meta.moderatedReason
+  await storage.saveMeta(meta)
+  res.json(toPublicMeta(meta))
 })
 
 app.post('/api/admin/set-password', async (req, res) => {

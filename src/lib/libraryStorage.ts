@@ -1,5 +1,6 @@
 import type {
   BrandingConfig,
+  ContentRating,
   FlipbookVisibility,
   LeadCaptureConfig,
   LinkHotspot,
@@ -69,6 +70,7 @@ export interface LibraryEntry {
   pageCount: number
   isPasswordProtected: boolean
   visibility?: FlipbookVisibility
+  contentRating?: ContentRating
   folderId?: string | null
   publication?: PublicationInfo
   tableOfContents?: TocEntry[]
@@ -320,6 +322,7 @@ export function mergePublishedFlipbooks(
     publication?: PublicationInfo
     isPasswordProtected: boolean
     visibility?: FlipbookVisibility
+    contentRating?: ContentRating
     pageCount?: number
   }>,
 ): LibraryEntry[] {
@@ -343,6 +346,7 @@ export function mergePublishedFlipbooks(
         fileName: book.fileName,
         isPasswordProtected: book.isPasswordProtected,
         ...(book.visibility ? { visibility: book.visibility } : {}),
+        ...(book.contentRating ? { contentRating: book.contentRating } : {}),
         ...(book.publication ? { publication: book.publication } : {}),
         ...(typeof book.pageCount === 'number' && book.pageCount > 0
           ? { pageCount: book.pageCount }
@@ -365,6 +369,7 @@ export function mergePublishedFlipbooks(
       isPasswordProtected: book.isPasswordProtected,
       folderId: null,
       ...(book.visibility ? { visibility: book.visibility } : {}),
+      ...(book.contentRating ? { contentRating: book.contentRating } : {}),
       ...(book.publication ? { publication: book.publication } : {}),
     }
     data.order = [id, ...data.order]

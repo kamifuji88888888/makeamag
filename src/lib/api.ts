@@ -3,10 +3,12 @@ import type { AnalyticsSummary } from '../../shared/analytics'
 import type {
   BrandingConfig,
   CapturedLead,
+  ContentRating,
   FlipbookPublicMeta,
   FlipbookVisibility,
   LeadCaptureConfig,
   LinkHotspot,
+  ModerationStatus,
   MonetizationConfig,
   PopUpPanel,
   PopUpPanelStyle,
@@ -30,7 +32,10 @@ export interface PublisherUpdate {
   subscriberAccessCode?: string
   removeSubscriberAccess?: boolean
   visibility?: FlipbookVisibility
+  contentRating?: ContentRating
   pageCount?: number
+  moderationStatus?: ModerationStatus
+  moderatedReason?: string
 }
 
 const API_BASE = '/api'
@@ -123,6 +128,7 @@ export async function publishFlipbook(
     leadCapture?: LeadCaptureConfig
     subscriberAccessCode?: string
     visibility?: FlipbookVisibility
+    contentRating?: ContentRating
     planId?: PlanId
     billingAccountId?: string
     pageCount?: number
@@ -163,6 +169,9 @@ export async function publishFlipbook(
   }
   if (options?.visibility) {
     formData.append('visibility', options.visibility)
+  }
+  if (options?.contentRating) {
+    formData.append('contentRating', options.contentRating)
   }
   if (options?.password?.trim()) {
     formData.append('password', options.password.trim())
@@ -521,6 +530,45 @@ export async function uploadFlipbookCover(id: string, cover: Blob): Promise<void
 
 export function getShareUrl(id: string, _branding?: BrandingConfig): string {
   return `${window.location.origin}/view/${id}`
+}
+
+export async function reportFlipbook(input: {
+  flipbookId: string
+  url: string
+  reason: string
+  details?: string
+  email?: string
+}): Promise<void> {
+  const response = await fetch(`${API_BASE}/reports`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string }
+    throw new Error(body.error ?? 'Failed to submit report')
+  }
+}
+
+export async function adminHideFlipbook(
+  id: string,
+  options?: { reason?: string; secret?: string },
+): Promise<FlipbookPublicMeta> {
+  const headers: HeadersInit = { 'Content-Type': 'application/json' }
+  if (options?.secret) {
+    headers.Authorization = `Bearer ${options.secret}`
+  }
+  const response = await fetch(`${API_BASE}/admin/flipbooks/${id}/hide`, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify({ reason: options?.reason ?? 'Policy violation' }),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string }
+    throw new Error(body.error ?? 'Failed to hide flipbook')
+  }
+  return response.json() as Promise<FlipbookPublicMeta>
 }
 
 export function getBrandedReaderUrl(branding?: BrandingConfig): string | null {

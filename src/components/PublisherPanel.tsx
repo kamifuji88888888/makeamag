@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { AnalyticsSummary } from '../../shared/analytics'
-import type { BrandingConfig, CapturedLead, LeadCaptureConfig, LinkHotspot, MonetizationConfig, PopUpPanel, PopUpPanelKind, PopUpPanelModalSize, PopUpPanelStyle, PopUpPanelTheme, PopUpPanelTriggerShape, PublicationInfo, TocEntry } from '../../shared/flipbook'
+import type { BrandingConfig, CapturedLead, ContentRating, LeadCaptureConfig, LinkHotspot, MonetizationConfig, PopUpPanel, PopUpPanelKind, PopUpPanelModalSize, PopUpPanelStyle, PopUpPanelTheme, PopUpPanelTriggerShape, PublicationInfo, TocEntry } from '../../shared/flipbook'
 import {
   POP_UP_PANEL_KIND_DEFAULTS,
   POP_UP_PANEL_KIND_LABELS,
@@ -36,6 +36,8 @@ interface PublisherPanelProps {
   hasSubscriberAccess?: boolean
   subscriberAccessCode?: string
   flipbookId?: string | null
+  contentRating?: ContentRating
+  onContentRatingChange?: (rating: ContentRating) => void
   onPublicationChange: (publication: PublicationInfo) => void
   onTableOfContentsChange: (entries: TocEntry[]) => void
   onLinkHotspotsChange: (hotspots: LinkHotspot[]) => void
@@ -78,6 +80,8 @@ export function PublisherPanel({
   hasSubscriberAccess = false,
   subscriberAccessCode = '',
   flipbookId,
+  contentRating = 'standard',
+  onContentRatingChange,
   onPublicationChange,
   onTableOfContentsChange,
   onLinkHotspotsChange,
@@ -477,9 +481,44 @@ export function PublisherPanel({
                   <Link to="/guidelines" className="apple-link">
                     content guidelines
                   </Link>
-                  , including explicit or illegal content.
+                  , including pornography and illegal content. Readers can report magazines from the
+                  viewer.
                 </p>
               </div>
+              {onContentRatingChange && (
+                <div className="rounded-xl border border-apple-border-light bg-apple-gray/40 px-4 py-3">
+                  <p className="text-sm font-medium text-apple-text">Content rating</p>
+                  <p className="mt-1 text-xs leading-relaxed text-apple-muted">
+                    Tag mature magazines so Safe Mode can warn readers. Pornography remains prohibited.
+                  </p>
+                  <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-apple-text">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={contentRating === 'mature'}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const ok = window.confirm(
+                            'Mark this magazine as mature? Readers with Safe Mode on will see a warning before opening it. Confirm you have the rights to publish and that this is not prohibited explicit content.',
+                          )
+                          if (!ok) return
+                          onContentRatingChange('mature')
+                        } else {
+                          onContentRatingChange('standard')
+                        }
+                      }}
+                    />
+                    <span>
+                      Mature / adult themes (fashion, art, or editorial that may not suit all audiences)
+                    </span>
+                  </label>
+                  {contentRating === 'mature' && (
+                    <p className="mt-2 text-xs text-apple-muted">
+                      Mature magazines are noindexed and gated by Safe Mode.
+                    </p>
+                  )}
+                </div>
+              )}
               <div>
                 <label htmlFor="pub-title" className="mb-2 block text-sm text-apple-muted">
                   Title

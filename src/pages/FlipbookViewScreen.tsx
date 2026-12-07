@@ -3,10 +3,16 @@ import { useSearchParams } from 'react-router-dom'
 import { useFlipbookLoader } from '../hooks/useFlipbookLoader'
 import { FlipbookViewer } from '../components/FlipbookViewer'
 import { LoadingProgress } from '../components/LoadingProgress'
+import { MatureContentGate } from '../components/MatureContentGate'
 import { PasswordGate } from '../components/PasswordGate'
 import { BrandedNav } from '../components/BrandedNav'
 import { brandingScopeStyle } from '../lib/branding'
 import { verifyStripeSession } from '../lib/api'
+import {
+  getSafeModeEnabled,
+  hasUnlockedMatureFlipbook,
+  unlockMatureFlipbook,
+} from '../lib/safeMode'
 import { displayTitle, sharePathId } from '../../shared/flipbook'
 import { useFlipbookDocumentMeta } from '../lib/flipbookDocumentMeta'
 
@@ -18,7 +24,14 @@ interface FlipbookViewScreenProps {
 export function FlipbookViewScreen({ id, isCustomDomain = false }: FlipbookViewScreenProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [stripeUnlocked, setStripeUnlocked] = useState(false)
+  const [matureUnlocked, setMatureUnlocked] = useState(() =>
+    Boolean(id && hasUnlockedMatureFlipbook(id)),
+  )
   const { state, handleUnlock, handleMonetizationUnlock, handleLeadCaptureSubmit } = useFlipbookLoader(id)
+
+  useEffect(() => {
+    setMatureUnlocked(Boolean(id && hasUnlockedMatureFlipbook(id)))
+  }, [id])
 
   const publicPathId =
     state.status === 'ready'
@@ -44,6 +57,18 @@ export function FlipbookViewScreen({ id, isCustomDomain = false }: FlipbookViewS
         : state.status === 'locked'
           ? state.meta.visibility
           : 'public',
+    contentRating:
+      state.status === 'ready'
+        ? state.contentRating
+        : state.status === 'locked'
+          ? state.meta.contentRating
+          : 'standard',
+    moderationStatus:
+      state.status === 'ready' || state.status === 'locked'
+        ? state.status === 'locked'
+          ? state.meta.moderationStatus
+          : 'active'
+        : 'active',
     isPasswordProtected:
       state.status === 'ready'
         ? state.isPasswordProtected
@@ -113,6 +138,24 @@ export function FlipbookViewScreen({ id, isCustomDomain = false }: FlipbookViewS
   const pageParam = Number(searchParams.get('page'))
   const initialPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : undefined
 
+  const needsMatureGate =
+    state.contentRating === 'mature' &&
+    getSafeModeEnabled() &&
+    !matureUnlocked &&
+    !(id && hasUnlockedMatureFlipbook(id))
+
+  if (needsMatureGate) {
+    return (
+      <MatureContentGate
+        title={title}
+        onContinue={() => {
+          if (id) unlockMatureFlipbook(id)
+          setMatureUnlocked(true)
+        }}
+      />
+    )
+  }
+
   const showBrandedNav = !state.branding.hidePlatformChrome || state.branding.logoUrl
 
   return (
@@ -153,6 +196,7 @@ export function FlipbookViewScreen({ id, isCustomDomain = false }: FlipbookViewS
         leadCaptureUnlocked={state.leadCaptureUnlocked}
         pageTexts={state.pageTexts}
         visibility={state.visibility}
+        contentRating={state.contentRating}
         isPasswordProtected={state.isPasswordProtected}
         onMonetizationUnlock={handleMonetizationUnlock}
         onLeadCaptureSubmit={handleLeadCaptureSubmit}

@@ -42,8 +42,21 @@ export function ContentGuidelinesPage() {
         <p className="text-apple-muted">
           Fashion, art, and editorial photography may include mature themes. That content is generally
           allowed when it is presented in a professional publishing context and you have the rights to
-          publish it. We may review borderline material and restrict or remove publications that cross
-          into explicit adult content or violate these guidelines.
+          publish it. Publishers must self-tag mature magazines in the editor so Safe Mode can warn
+          readers. Mature magazines are noindexed and are not treated as general discovery content.
+        </p>
+        <p className="text-apple-muted">
+          We may review borderline material and restrict or remove publications that cross into
+          prohibited pornography or otherwise violate these guidelines.
+        </p>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-apple-text">Safe Mode</h2>
+        <p className="text-apple-muted">
+          Safe Mode is on by default for readers. When a magazine is tagged mature, readers see a
+          warning and can continue, leave, or turn Safe Mode off for their browser. Safe Mode does not
+          make prohibited content allowed.
         </p>
       </section>
 

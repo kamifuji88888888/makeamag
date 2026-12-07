@@ -28,6 +28,7 @@ interface FlipbookControlsProps {
   onShare?: () => void
   onOpenShareDialog?: () => void
   onOpenSocialShare?: () => void
+  onReport?: () => void
   onOpenPublisher?: () => void
   onOpenContents?: () => void
   onOpenSearch?: () => void
@@ -62,6 +63,7 @@ export function FlipbookControls({
   onShare,
   onOpenShareDialog,
   onOpenSocialShare,
+  onReport,
   onOpenPublisher,
   onOpenContents,
   onOpenSearch,
@@ -260,6 +262,12 @@ export function FlipbookControls({
       {(mode === 'shared' || mode === 'embed') && onOpenSocialShare && (
         <button type="button" onClick={onOpenSocialShare} className="apple-btn-ghost">
           Share
+        </button>
+      )}
+
+      {mode === 'shared' && onReport && (
+        <button type="button" onClick={onReport} className="apple-btn-ghost" aria-label="Report content">
+          Report
         </button>
       )}
 

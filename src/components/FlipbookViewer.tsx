@@ -10,6 +10,7 @@ import HTMLFlipBook from 'react-pageflip'
 import type { HTMLFlipBookRef } from 'react-pageflip'
 import type {
   BrandingConfig,
+  ContentRating,
   FlipbookVisibility,
   LeadCaptureConfig,
   LinkHotspot,
@@ -23,7 +24,7 @@ import type {
 import type { PlanFeature } from '../../shared/plans'
 import { DEFAULT_BRANDING, DEFAULT_LEAD_CAPTURE, DEFAULT_MONETIZATION, DEFAULT_POP_UP_PANEL_STYLE, DEFAULT_PUBLICATION, displayTitle, normalizeLeadCapture } from '../../shared/flipbook'
 import { brandingScopeStyle } from '../lib/branding'
-import { createStripeCheckout } from '../lib/api'
+import { createStripeCheckout, getShareUrl } from '../lib/api'
 import { useFlipbookAnalytics } from '../hooks/useFlipbookAnalytics'
 import { useFlipbookZoom } from '../hooks/useFlipbookZoom'
 import { usePageTurnSound } from '../hooks/usePageTurnSound'
@@ -37,6 +38,7 @@ import { ReaderPaywall } from './ReaderPaywall'
 import { LeadCaptureGate } from './LeadCaptureGate'
 import { FlipbookSearchPanel } from './FlipbookSearchPanel'
 import { FlipbookThumbnailsPanel } from './FlipbookThumbnailsPanel'
+import { ReportFlipbookDialog } from './ReportFlipbookDialog'
 import { ShareDialog } from './ShareDialog'
 import { SocialShareDialog } from './SocialShareDialog'
 import { TocSidebar } from './TocSidebar'
@@ -69,6 +71,7 @@ interface FlipbookViewerProps {
   isCustomDomain?: boolean
   shareUrl?: string | null
   visibility?: FlipbookVisibility
+  contentRating?: ContentRating
   isPasswordProtected?: boolean
   isPublishing?: boolean
   hideChrome?: boolean
@@ -93,6 +96,7 @@ interface FlipbookViewerProps {
   onLogoRemove?: () => Promise<void>
   onPasswordChange?: (password: string, enabled: boolean) => void
   onVisibilityChange?: (visibility: FlipbookVisibility) => void
+  onContentRatingChange?: (rating: ContentRating) => void
   canPasswordProtect?: boolean
   canVideoEmbeds?: boolean
   canAnalytics?: boolean
@@ -280,6 +284,7 @@ export function FlipbookViewer({
   isCustomDomain = false,
   shareUrl = null,
   visibility = 'public',
+  contentRating = 'standard',
   isPasswordProtected = false,
   isPublishing = false,
   hideChrome = false,
@@ -304,6 +309,7 @@ export function FlipbookViewer({
   onLogoRemove,
   onPasswordChange,
   onVisibilityChange,
+  onContentRatingChange,
   canPasswordProtect = true,
   canVideoEmbeds = true,
   canAnalytics = true,
@@ -330,6 +336,7 @@ export function FlipbookViewer({
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [showVideoEditor, setShowVideoEditor] = useState(false)
   const [showPublisherPanel, setShowPublisherPanel] = useState(false)
+  const [showReportDialog, setShowReportDialog] = useState(false)
   const [showTocSidebar, setShowTocSidebar] = useState(false)
   const [showPositionPreview, setShowPositionPreview] = useState(false)
   const [positionPageIndex, setPositionPageIndex] = useState(0)
@@ -959,6 +966,11 @@ export function FlipbookViewer({
               onOpenSocialShare={
                 flipbookId ? () => setShowSocialShareDialog(true) : undefined
               }
+              onReport={
+                mode === 'shared' && (flipbookId || publicPathId)
+                  ? () => setShowReportDialog(true)
+                  : undefined
+              }
             />
 
             {isShared && !branding.hidePlatformChrome && !isCustomDomain && (
@@ -1024,6 +1036,8 @@ export function FlipbookViewer({
           onImportOutline={() => onImportOutline?.()}
           onClose={() => setShowPublisherPanel(false)}
           flipbookId={flipbookId}
+          contentRating={contentRating}
+          onContentRatingChange={onContentRatingChange}
           branding={branding}
           onBrandingChange={onBrandingChange}
           onLogoUpload={onLogoUpload}
@@ -1088,6 +1102,14 @@ export function FlipbookViewer({
           pageIndex={currentPage - 1}
           pageImage={visibleImages[currentPage - 1] ?? visibleImages[0]}
           onClose={() => setShowSocialShareDialog(false)}
+        />
+      )}
+
+      {showReportDialog && publicPathId && (
+        <ReportFlipbookDialog
+          flipbookId={publicPathId}
+          shareUrl={getShareUrl(publicPathId, branding)}
+          onClose={() => setShowReportDialog(false)}
         />
       )}
 

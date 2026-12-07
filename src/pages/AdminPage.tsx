@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import type { AdminMetricsSummary } from '../../shared/adminMetrics'
 import { planDisplayName } from '../../shared/plans'
 import {
+  adminHideFlipbook,
   clearStoredAdminSecret,
   fetchAdminMetrics,
   formatStorageBytes,
@@ -18,6 +19,10 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [sessionAuthorized, setSessionAuthorized] = useState(false)
+  const [hideId, setHideId] = useState('')
+  const [hideReason, setHideReason] = useState('Policy violation')
+  const [hideBusy, setHideBusy] = useState(false)
+  const [hideMessage, setHideMessage] = useState<string | null>(null)
 
   async function loadMetrics(nextSecret?: string) {
     setLoading(true)
@@ -185,6 +190,54 @@ export function AdminPage() {
                   </span>
                 ))}
               </div>
+            </div>
+
+            <div className="mt-6 apple-card p-5">
+              <h2 className="font-semibold text-apple-text">Hide magazine</h2>
+              <p className="mt-1 text-sm text-apple-muted">
+                Marks a flipbook unavailable to public readers (admin takedown).
+              </p>
+              <form
+                className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const id = hideId.trim()
+                  if (!id) return
+                  setHideBusy(true)
+                  setHideMessage(null)
+                  void adminHideFlipbook(id, hideReason.trim() || 'Policy violation', secret || undefined)
+                    .then((meta) => {
+                      setHideMessage(`Hidden ${meta.shortId || meta.id}`)
+                      setHideId('')
+                    })
+                    .catch((err: unknown) => {
+                      setHideMessage(err instanceof Error ? err.message : 'Hide failed')
+                    })
+                    .finally(() => setHideBusy(false))
+                }}
+              >
+                <label className="block flex-1 text-sm text-apple-muted">
+                  Flipbook id or short id
+                  <input
+                    value={hideId}
+                    onChange={(e) => setHideId(e.target.value)}
+                    className="apple-input mt-1"
+                    placeholder="abc12xyz"
+                  />
+                </label>
+                <label className="block flex-1 text-sm text-apple-muted">
+                  Reason
+                  <input
+                    value={hideReason}
+                    onChange={(e) => setHideReason(e.target.value)}
+                    className="apple-input mt-1"
+                  />
+                </label>
+                <button type="submit" className="apple-btn-primary" disabled={hideBusy || !hideId.trim()}>
+                  {hideBusy ? 'Hiding…' : 'Hide'}
+                </button>
+              </form>
+              {hideMessage && <p className="mt-3 text-sm text-apple-muted">{hideMessage}</p>}
             </div>
 
             <div className="mt-6 apple-card overflow-x-auto">

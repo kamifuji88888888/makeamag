@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { FlipbookVisibility, PublicationInfo } from '../../shared/flipbook'
+import type { ContentRating, FlipbookVisibility, ModerationStatus, PublicationInfo } from '../../shared/flipbook'
 import { displayDescription, displayTitle, flipbookCoverImageUrl, shouldNoindexFlipbook } from '../../shared/flipbook'
 
 interface FlipbookDocumentMetaInput {
@@ -9,6 +9,8 @@ interface FlipbookDocumentMetaInput {
   pagePath?: string
   enabled?: boolean
   visibility?: FlipbookVisibility
+  contentRating?: ContentRating
+  moderationStatus?: ModerationStatus
   isPasswordProtected?: boolean
 }
 
@@ -36,6 +38,8 @@ export function useFlipbookDocumentMeta({
   pagePath,
   enabled = true,
   visibility = 'public',
+  contentRating = 'standard',
+  moderationStatus = 'active',
   isPasswordProtected = false,
 }: FlipbookDocumentMetaInput) {
   useEffect(() => {
@@ -61,7 +65,7 @@ export function useFlipbookDocumentMeta({
     upsertMetaTag('name', 'twitter:title', title)
     upsertMetaTag('name', 'twitter:description', description)
 
-    if (shouldNoindexFlipbook({ visibility, isPasswordProtected })) {
+    if (shouldNoindexFlipbook({ visibility, isPasswordProtected, contentRating, moderationStatus })) {
       upsertMetaTag('name', 'robots', 'noindex, nofollow')
     } else {
       removeMetaTag('name', 'robots')
@@ -78,10 +82,12 @@ export function useFlipbookDocumentMeta({
       removeMetaTag('name', 'robots')
     }
   }, [
+    contentRating,
     enabled,
     fileName,
     flipbookId,
     isPasswordProtected,
+    moderationStatus,
     pagePath,
     publication,
     visibility,

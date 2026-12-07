@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
   BrandingConfig,
+  ContentRating,
   FlipbookPublicMeta,
   FlipbookVisibility,
   LeadCaptureConfig,
@@ -12,7 +13,7 @@ import type {
   TocEntry,
   VideoEmbed,
 } from '../../shared/flipbook'
-import { normalizeBranding, normalizeLeadCapture, normalizeMonetization, normalizePopUpPanelStyle, normalizePublication, normalizeVisibility, sharePathId } from '../../shared/flipbook'
+import { normalizeBranding, normalizeContentRating, normalizeLeadCapture, normalizeMonetization, normalizePopUpPanelStyle, normalizePublication, normalizeVisibility, sharePathId } from '../../shared/flipbook'
 import {
   clearAccessToken,
   fetchFlipbook,
@@ -43,6 +44,7 @@ export type FlipbookLoadState =
       spreadView: boolean
       branding: BrandingConfig
       visibility: FlipbookVisibility
+      contentRating: ContentRating
       isPasswordProtected: boolean
       monetization: MonetizationConfig
       leadCapture: LeadCaptureConfig
@@ -124,6 +126,7 @@ export function useFlipbookLoader(id: string | undefined) {
         spreadView: meta.spreadView ?? result.aspectRatio > 1.15,
         branding: normalizeBranding(meta.branding),
         visibility: normalizeVisibility(meta.visibility),
+        contentRating: normalizeContentRating(meta.contentRating),
         isPasswordProtected: meta.isPasswordProtected,
         monetization,
         leadCapture,

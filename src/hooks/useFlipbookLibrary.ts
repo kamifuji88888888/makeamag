@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { FlipbookVisibility } from '../../shared/flipbook'
+import type { ContentRating, FlipbookVisibility } from '../../shared/flipbook'
 import {
   addLibraryEntry,
   countEntriesForFolder,
@@ -89,6 +89,7 @@ export function useFlipbookLibrary() {
         fileName: string
         isPasswordProtected: boolean
         visibility?: FlipbookVisibility
+        contentRating?: ContentRating
         pageCount?: number
         publication?: LibraryEntry['publication']
         tableOfContents?: LibraryEntry['tableOfContents']
@@ -97,6 +98,8 @@ export function useFlipbookLibrary() {
         popUpPanelStyle?: LibraryEntry['popUpPanelStyle']
         spreadView?: boolean
         branding?: LibraryEntry['branding']
+        monetization?: LibraryEntry['monetization']
+        leadCapture?: LibraryEntry['leadCapture']
         thumbnail?: string
       },
     ) => {
@@ -106,6 +109,7 @@ export function useFlipbookLibrary() {
         fileName: flipbook.fileName,
         isPasswordProtected: flipbook.isPasswordProtected,
         ...(flipbook.visibility ? { visibility: flipbook.visibility } : {}),
+        ...(flipbook.contentRating ? { contentRating: flipbook.contentRating } : {}),
         ...(flipbook.pageCount !== undefined ? { pageCount: flipbook.pageCount } : {}),
         ...(flipbook.publication ? { publication: flipbook.publication } : {}),
         ...(flipbook.tableOfContents ? { tableOfContents: flipbook.tableOfContents } : {}),
@@ -114,6 +118,8 @@ export function useFlipbookLibrary() {
         ...(flipbook.popUpPanelStyle ? { popUpPanelStyle: flipbook.popUpPanelStyle } : {}),
         ...(flipbook.spreadView !== undefined ? { spreadView: flipbook.spreadView } : {}),
         ...(flipbook.branding ? { branding: flipbook.branding } : {}),
+        ...(flipbook.monetization ? { monetization: flipbook.monetization } : {}),
+        ...(flipbook.leadCapture ? { leadCapture: flipbook.leadCapture } : {}),
         ...(flipbook.thumbnail ? { thumbnail: flipbook.thumbnail } : {}),
       })
       undismissPublishedFlipbook(flipbook.id)

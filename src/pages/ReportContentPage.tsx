@@ -27,7 +27,8 @@ export function ReportContentPage() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-apple-text">How to report</h2>
         <p className="text-apple-muted">
-          Email{' '}
+          On any shared magazine, open the viewer and use <strong>Report</strong> in the controls to
+          send a structured report. You can also email{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="apple-link">
             {SUPPORT_EMAIL}
           </a>{' '}
