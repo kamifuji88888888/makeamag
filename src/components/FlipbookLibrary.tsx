@@ -16,6 +16,7 @@ interface FlipbookLibraryProps {
     byFolder: Record<string, number>
   }
   onOpen: (entry: LibraryEntry) => void
+  onPublish?: (entry: LibraryEntry) => void
   onReupload?: (entry: LibraryEntry, file: File) => void
   onShare?: (entry: LibraryEntry) => void
   onRemove: (id: string) => void
@@ -78,6 +79,7 @@ export function FlipbookLibrary({
   activeFolder,
   folderCounts,
   onOpen,
+  onPublish,
   onReupload,
   onShare,
   onRemove,
@@ -415,41 +417,55 @@ export function FlipbookLibrary({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onOpen(entry)}
-                  disabled={Boolean(loadingId)}
-                  className="flex min-w-0 flex-1 items-center gap-4 text-left"
-                >
-                  <div className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-apple-gray">
-                    <LibraryThumbnail entry={entry} />
-                  </div>
+                <div className="flex min-w-0 flex-1 items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(entry)}
+                    disabled={Boolean(loadingId)}
+                    className="flex min-w-0 flex-1 items-center gap-4 text-left"
+                  >
+                    <div className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-apple-gray">
+                      <LibraryThumbnail entry={entry} />
+                    </div>
 
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[1.0625rem] font-medium text-apple-text">
-                      {displayTitle({
-                        fileName: entry.fileName,
-                        publication: entry.publication ?? {
-                          title: '',
-                          publisherName: '',
-                          issueLabel: '',
-                          description: '',
-                        },
-                      })}
-                    </p>
-                    <p className="mt-0.5 text-sm text-apple-muted">
-                      {entry.pageCount > 0 ? `${entry.pageCount} pages · ` : ''}
-                      {formatDate(entry.updatedAt)}
-                      {entry.type === 'draft' ? ' · Draft' : ''}
-                      {entry.isPasswordProtected ? ' · Protected' : ''}
-                      {entry.visibility === 'unlisted' ? ' · Unlisted' : ''}
-                    </p>
-                  </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[1.0625rem] font-medium text-apple-text">
+                        {displayTitle({
+                          fileName: entry.fileName,
+                          publication: entry.publication ?? {
+                            title: '',
+                            publisherName: '',
+                            issueLabel: '',
+                            description: '',
+                          },
+                        })}
+                      </p>
+                      <p className="mt-0.5 text-sm text-apple-muted">
+                        {entry.pageCount > 0 ? `${entry.pageCount} pages · ` : ''}
+                        {formatDate(entry.updatedAt)}
+                        {entry.type === 'draft' ? ' · Draft' : ''}
+                        {entry.isPasswordProtected ? ' · Protected' : ''}
+                        {entry.visibility === 'unlisted' ? ' · Unlisted' : ''}
+                      </p>
+                    </div>
 
-                  {isLoading && (
-                    <span className="shrink-0 text-sm text-apple-blue">Opening…</span>
+                    {isLoading && (
+                      <span className="shrink-0 text-sm text-apple-blue">Opening…</span>
+                    )}
+                  </button>
+
+                  {entry.type === 'draft' && onPublish && (
+                    <button
+                      type="button"
+                      onClick={() => onPublish(entry)}
+                      disabled={Boolean(loadingId)}
+                      aria-label={`Publish ${entry.fileName}`}
+                      className="apple-btn-primary shrink-0 px-3 py-1 text-[0.75rem] disabled:opacity-40"
+                    >
+                      Publish
+                    </button>
                   )}
-                </button>
+                </div>
 
                 {folders.length > 0 && (
                   <select

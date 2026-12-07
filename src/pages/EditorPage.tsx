@@ -153,6 +153,7 @@ export function EditorPage() {
   const [isReplacingPdf, setIsReplacingPdf] = useState(false)
   const [showLibrary, setShowLibrary] = useState(false)
   const [showNewMagazineConfirm, setShowNewMagazineConfirm] = useState(false)
+  const [publishAfterOpen, setPublishAfterOpen] = useState(false)
   const [libraryLoadingId, setLibraryLoadingId] = useState<string | null>(null)
   const [libraryShare, setLibraryShare] = useState<{
     entryId: string
@@ -1101,6 +1102,15 @@ export function EditorPage() {
     [library],
   )
 
+  const handleLibraryPublish = useCallback(
+    (entry: LibraryEntry) => {
+      if (entry.type !== 'draft') return
+      setPublishAfterOpen(true)
+      void handleOpenLibraryEntry(entry)
+    },
+    [handleOpenLibraryEntry],
+  )
+
   const handleShare = useCallback(
     async (password?: string) => {
       if (state.status !== 'ready') return
@@ -1184,6 +1194,19 @@ export function EditorPage() {
     [library, plan, showUpgrade, state],
   )
 
+  useEffect(() => {
+    if (!publishAfterOpen) return
+    if (state.status === 'loading') return
+    if (state.status === 'ready' && !state.flipbookId) {
+      setPublishAfterOpen(false)
+      void handleShare()
+      return
+    }
+    if (state.status === 'error' || state.status === 'idle') {
+      setPublishAfterOpen(false)
+    }
+  }, [handleShare, publishAfterOpen, state])
+
   const handleCreateFolder = useCallback(
     (name: string) => {
       if (!plan.can('folders')) {
@@ -1214,6 +1237,7 @@ export function EditorPage() {
       activeFolder={library.activeFolder}
       folderCounts={library.folderCounts}
       onOpen={handleOpenLibraryEntry}
+      onPublish={handleLibraryPublish}
       onReupload={(entry, file) => void handleLibraryReupload(entry, file)}
       onShare={(entry) => void handleLibraryShare(entry)}
       onRemove={(id) => void library.remove(id)}
