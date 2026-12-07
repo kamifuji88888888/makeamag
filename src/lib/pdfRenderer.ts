@@ -26,9 +26,18 @@ function ownedPdfBytes(data: ArrayBuffer | Uint8Array): Uint8Array {
   return data instanceof Uint8Array ? data.slice() : new Uint8Array(data.slice(0))
 }
 
+type PdfDocumentLoadOptions = {
+  data?: Uint8Array
+  url?: string
+  useSystemFonts: true
+  useWasm: true
+  wasmUrl: string
+  iccUrl: string
+}
+
 function pdfDocumentOptions(
   source: { data: ArrayBuffer | Uint8Array } | { url: string },
-): Parameters<PdfJsModule['getDocument']>[0] {
+): PdfDocumentLoadOptions {
   const assets = typeof window !== 'undefined' ? window.__makeamagPdfjsAssets : undefined
   const wasmUrl = assets?.wasmUrl ?? absoluteAssetUrl('/pdfjs/wasm/')
   const iccUrl = assets?.iccUrl ?? absoluteAssetUrl('/pdfjs/iccs/')
