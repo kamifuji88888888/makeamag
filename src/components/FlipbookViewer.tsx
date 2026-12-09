@@ -1101,6 +1101,7 @@ export function FlipbookViewer({
           branding={branding}
           pageIndex={currentPage - 1}
           pageImage={visibleImages[currentPage - 1] ?? visibleImages[0]}
+          pageTexts={pageTexts}
           onClose={() => setShowSocialShareDialog(false)}
         />
       )}

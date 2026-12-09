@@ -76,8 +76,8 @@ import {
   isPlanOverrideEmail,
   planOverrideEmails,
 } from './founderAccess.js'
-import { aiProvider, analyzePublication } from './ai.js'
-import type { AiAnalyzeRequest } from '../shared/ai.js'
+import { aiProvider, analyzePublication, draftSocialPosts } from './ai.js'
+import type { AiAnalyzeRequest, SocialPostsRequest } from '../shared/ai.js'
 import {
   buildShareMetaTags,
   injectShareMetaHtml,
@@ -365,6 +365,17 @@ app.post('/api/ai/analyze-publication', async (req, res) => {
     res.json(result)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to analyze publication'
+    res.status(400).json({ error: message })
+  }
+})
+
+app.post('/api/ai/social-posts', async (req, res) => {
+  try {
+    const body = req.body as SocialPostsRequest
+    const result = await draftSocialPosts(body)
+    res.json(result)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to draft social posts'
     res.status(400).json({ error: message })
   }
 })

@@ -4,7 +4,12 @@ import type {
   AiPageSample,
   AiPublicationSuggestion,
   AiTocSuggestion,
+  SocialPlatform,
+  SocialPostDraft,
+  SocialPostsRequest,
+  SocialPostsResult,
 } from '../shared/ai.js'
+import { SOCIAL_PLATFORMS } from '../shared/ai.js'
 
 const MAX_PAGES = 30
 const MAX_CHARS_PER_PAGE = 1200
@@ -397,4 +402,207 @@ export async function analyzePublication(request: AiAnalyzeRequest): Promise<AiA
   }
 
   return heuristicAnalyze(normalizedRequest)
+}
+
+function oneLine(value: string, max: number): string {
+  const clean = value.replace(/\s+/g, ' ').trim()
+  if (clean.length <= max) return clean
+  const cut = clean.slice(0, max - 1)
+  const lastSpace = cut.lastIndexOf(' ')
+  const trimmed = (lastSpace > 24 ? cut.slice(0, lastSpace) : cut).trim()
+  return `${trimmed}…`
+}
+
+function limitCaption(value: string, max: number): string {
+  const clean = value.replace(/\r/g, '').trim()
+  if (clean.length <= max) return clean
+  const cut = clean.slice(0, max - 1)
+  const lastBreak = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf(' '))
+  const trimmed = (lastBreak > 24 ? cut.slice(0, lastBreak) : cut).trim()
+  return `${trimmed}…`
+}
+
+function hashtagsFor(title: string, issueLabel: string): string[] {
+  const seeds = `${title} ${issueLabel}`
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word.length > 3 && !/^\d+$/.test(word))
+    .slice(0, 4)
+  const seen = new Set<string>()
+  const tags: string[] = []
+  for (const word of ['Magazine', ...seeds]) {
+    const key = word.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const tag = `#${word.replace(/[^A-Za-z0-9]/g, '')}`
+    if (tag.length > 2) tags.push(tag)
+  }
+  return tags.slice(0, 6)
+}
+
+function socialContext(request: SocialPostsRequest) {
+  const pages = trimPages(request.pages ?? [])
+  const title =
+    request.publicationContext?.title?.trim() || baseTitleFromFileName(request.fileName) || 'New issue'
+  const publisher = request.publicationContext?.publisherName?.trim() || ''
+  const issue = request.publicationContext?.issueLabel?.trim() || ''
+  const description = request.publicationContext?.description?.trim() || ''
+  const focus =
+    pages.find((page) => page.pageIndex === request.focusPageIndex)?.text ||
+    pages[0]?.text ||
+    ''
+  const hook = description || oneLine(focus, 220)
+  const url = request.shareUrl?.trim() || ''
+  return { pages, title, publisher, issue, description, focus, hook, url }
+}
+
+function heuristicSocialPosts(request: SocialPostsRequest): SocialPostsResult {
+  const { title, publisher, issue, hook, url } = socialContext(request)
+  const byline = [publisher, issue].filter(Boolean).join(' · ')
+  const headline = byline ? `${title} — ${byline}` : title
+  const tags = hashtagsFor(title, issue).join(' ')
+
+  const captions: Record<SocialPlatform, string> = {
+    instagram: [
+      `${headline} is out.`,
+      '',
+      hook || 'A new issue is ready to read.',
+      '',
+      url ? `Read it here:\n${url}` : 'Read the full issue from the link in our bio.',
+      '',
+      tags,
+    ]
+      .filter((line, index, all) => line !== '' || all[index - 1] !== '')
+      .join('\n')
+      .trim(),
+    x: url
+      ? `${oneLine(`${headline}. ${hook || 'Read the new issue.'}`, Math.max(40, 250 - url.length))} ${url}`
+      : oneLine(`${headline}. ${hook || 'Read the new issue.'}`, 270),
+    facebook: [`${headline} is ready.`, hook || 'Take a look at the new issue.', url]
+      .filter(Boolean)
+      .join('\n\n'),
+    linkedin: [
+      `${headline} is now available.`,
+      hook || 'We just published a new issue.',
+      publisher ? `Published by ${publisher}.` : '',
+      url,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  }
+
+  return {
+    provider: 'heuristic',
+    posts: SOCIAL_PLATFORMS.map((platform) => ({ platform, caption: captions[platform] })),
+  }
+}
+
+function buildSocialPrompt(request: SocialPostsRequest): string {
+  const { pages, title, publisher, issue, description, focus, url } = socialContext(request)
+  const pageBlocks = pages
+    .map((page) => `Page ${page.pageIndex + 1}:\n${page.text}`)
+    .join('\n\n')
+
+  return [
+    'Write social posts that promote this magazine using only details from the supplied text.',
+    'Return JSON: { "posts": [{ "platform": "instagram"|"x"|"facebook"|"linkedin", "caption": string }] }',
+    'Include exactly one caption for each platform.',
+    'Do not invent quotes, prices, dates, or claims that are not in the text.',
+    'Sound like the publisher, specific to this issue, not generic marketing.',
+    'Instagram: 2-4 short paragraphs, a few line breaks, 4-6 relevant hashtags at the end, include the share URL on its own line. Max 900 characters. At most two emoji.',
+    'X: one or two sentences under 240 characters including the share URL. At most two hashtags.',
+    'Facebook: 2-3 warm sentences and the share URL. No hashtag block.',
+    'LinkedIn: 3-4 professional sentences and the share URL. At most two hashtags.',
+    `Title: ${title}`,
+    publisher ? `Publisher: ${publisher}` : '',
+    issue ? `Issue: ${issue}` : '',
+    description ? `Description: ${description}` : '',
+    url ? `Share URL: ${url}` : 'No public URL yet. Do not invent a link.',
+    focus ? `Featured page text:\n${focus}` : '',
+    pageBlocks ? `Magazine text:\n${pageBlocks}` : 'No extractable page text. Use the title and description only.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function normalizeSocialPosts(
+  raw: Array<{ platform?: string; caption?: string }>,
+  fallback: SocialPostDraft[],
+): SocialPostDraft[] {
+  const byPlatform = new Map(fallback.map((post) => [post.platform, post.caption]))
+  for (const post of raw) {
+    const platform = post.platform as SocialPlatform
+    const caption = String(post.caption ?? '').replace(/\s+\n/g, '\n').trim()
+    if (!SOCIAL_PLATFORMS.includes(platform) || !caption) continue
+    const limit = platform === 'x' ? 280 : platform === 'instagram' ? 900 : 1200
+    byPlatform.set(platform, limitCaption(caption, limit))
+  }
+  return SOCIAL_PLATFORMS.map((platform) => ({
+    platform,
+    caption: byPlatform.get(platform) || '',
+  }))
+}
+
+async function openAiSocialPosts(request: SocialPostsRequest): Promise<SocialPostsResult> {
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  const fallback = heuristicSocialPosts(request)
+  if (!apiKey) return fallback
+
+  const model = process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini'
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.7,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You write concise social captions for magazine publishers. Respond with valid JSON only.',
+        },
+        { role: 'user', content: buildSocialPrompt(request) },
+      ],
+    }),
+  })
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(body || `OpenAI request failed (${response.status})`)
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>
+  }
+  const content = payload.choices?.[0]?.message?.content
+  if (!content) throw new Error('OpenAI returned an empty response')
+
+  const parsed = JSON.parse(content) as {
+    posts?: Array<{ platform?: string; caption?: string }>
+  }
+
+  return {
+    provider: 'openai',
+    posts: normalizeSocialPosts(parsed.posts ?? [], fallback.posts),
+  }
+}
+
+export async function draftSocialPosts(request: SocialPostsRequest): Promise<SocialPostsResult> {
+  if (!request.fileName?.trim() && !request.publicationContext?.title?.trim()) {
+    throw new Error('A magazine title is required to draft posts.')
+  }
+
+  if (isOpenAiConfigured()) {
+    try {
+      return await openAiSocialPosts(request)
+    } catch (error) {
+      console.error('[ai] OpenAI social posts failed, using heuristic fallback:', error)
+      return heuristicSocialPosts(request)
+    }
+  }
+
+  return heuristicSocialPosts(request)
 }
