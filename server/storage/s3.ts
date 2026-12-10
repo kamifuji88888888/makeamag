@@ -1,6 +1,8 @@
+import { Readable } from 'node:stream'
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -31,6 +33,15 @@ function coverKey(id: string) {
 
 function coverMetaSidecar(id: string) {
   return `flipbooks/${id}/cover-meta.json`
+}
+
+function nodeStreamFromS3Body(body: unknown): Readable {
+  if (body instanceof Readable) return body
+  const mixin = body as { transformToWebStream?: () => ReadableStream<Uint8Array> }
+  if (typeof mixin.transformToWebStream === 'function') {
+    return Readable.fromWeb(mixin.transformToWebStream())
+  }
+  throw new Error('PDF stream unavailable')
 }
 
 export function createS3Storage(): StorageProvider {
@@ -79,6 +90,39 @@ export function createS3Storage(): StorageProvider {
       const bytes = await response.Body?.transformToByteArray()
       if (!bytes) throw new Error('PDF not found in storage')
       return Buffer.from(bytes)
+    },
+
+    async pdfByteSize(id) {
+      const meta = await this.readMeta(id)
+      if (!meta) throw new Error('Flipbook not found')
+      if (meta.pdfSizeBytes && meta.pdfSizeBytes > 0) return meta.pdfSizeBytes
+      const head = await client.send(
+        new HeadObjectCommand({
+          Bucket: bucket,
+          Key: meta.pdfKey,
+        }),
+      )
+      if (!head.ContentLength) throw new Error('PDF not found in storage')
+      return head.ContentLength
+    },
+
+    async openPdf(id, range) {
+      const meta = await this.readMeta(id)
+      if (!meta) throw new Error('Flipbook not found')
+      const abortController = new AbortController()
+      const response = await client.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: meta.pdfKey,
+          ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
+        }),
+        { abortSignal: abortController.signal },
+      )
+      if (!response.Body) throw new Error('PDF not found in storage')
+      return {
+        stream: nodeStreamFromS3Body(response.Body),
+        abort: () => abortController.abort(),
+      }
     },
 
     async getPdfRedirectUrl(id) {

@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs'
 import fs from 'fs/promises'
 import path from 'path'
 import type { FlipbookStoredMeta } from '../../shared/flipbook.js'
@@ -44,6 +45,27 @@ export function createLocalStorage(dataDir: string): StorageProvider {
       const meta = await this.readMeta(id)
       if (!meta) throw new Error('Flipbook not found')
       return fs.readFile(path.join(pdfDir, meta.pdfKey))
+    },
+
+    async pdfByteSize(id) {
+      const meta = await this.readMeta(id)
+      if (!meta) throw new Error('Flipbook not found')
+      if (meta.pdfSizeBytes && meta.pdfSizeBytes > 0) return meta.pdfSizeBytes
+      const stat = await fs.stat(path.join(pdfDir, meta.pdfKey))
+      return stat.size
+    },
+
+    async openPdf(id, range) {
+      const meta = await this.readMeta(id)
+      if (!meta) throw new Error('Flipbook not found')
+      const filePath = path.join(pdfDir, meta.pdfKey)
+      const stream = createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined)
+      return {
+        stream,
+        abort: () => {
+          stream.destroy()
+        },
+      }
     },
 
     async getPdfRedirectUrl() {

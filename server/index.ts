@@ -752,6 +752,14 @@ app.get('/api/flipbooks/:id', async (req, res) => {
   }
   const session = readSessionFromRequest(req)
   if (respondIfUnavailable(meta, res, session)) return
+  if (!meta.pdfSizeBytes) {
+    try {
+      meta.pdfSizeBytes = await storage.pdfByteSize(meta.id)
+      await storage.saveMeta(meta)
+    } catch {
+      // Size is only used to cache rendered pages. The reader still opens without it.
+    }
+  }
   res.json(toPublicMeta(meta))
 })
 
@@ -844,6 +852,35 @@ app.get('/api/flipbooks/:id/leads', async (req, res) => {
   res.json({ leads: captured, total: captured.length })
 })
 
+function parseByteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'unsatisfiable' | null {
+  if (!header) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match || size <= 0) return 'unsatisfiable'
+  const startText = match[1] ?? ''
+  const endText = match[2] ?? ''
+  if (!startText && !endText) return 'unsatisfiable'
+
+  let start: number
+  let end: number
+  if (!startText) {
+    const suffix = Number(endText)
+    if (!Number.isFinite(suffix) || suffix <= 0) return 'unsatisfiable'
+    start = Math.max(0, size - suffix)
+    end = size - 1
+  } else {
+    start = Number(startText)
+    end = endText ? Number(endText) : size - 1
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return 'unsatisfiable'
+    if (end >= size) end = size - 1
+  }
+
+  if (start < 0 || start >= size || end < start) return 'unsatisfiable'
+  return { start, end }
+}
+
 app.get('/api/flipbooks/:id/pdf', async (req, res) => {
   const meta = await resolveFlipbookMeta(req.params.id)
   if (!meta) {
@@ -859,13 +896,41 @@ app.get('/api/flipbooks/:id/pdf', async (req, res) => {
   }
 
   try {
-    const pdf = await storage.readPdf(meta.id)
+    const size = await storage.pdfByteSize(meta.id)
+    const rangeHeader = Array.isArray(req.headers.range) ? req.headers.range[0] : req.headers.range
+    const range = parseByteRange(rangeHeader, size)
+    if (range === 'unsatisfiable') {
+      res.status(416)
+      res.setHeader('Content-Range', `bytes */${size}`)
+      res.end()
+      return
+    }
+
+    const opened = await storage.openPdf(meta.id, range ?? undefined)
+    res.status(range ? 206 : 200)
+    res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('Content-Type', 'application/pdf')
-    res.setHeader('Content-Disposition', `inline; filename="${meta.fileName}"`)
+    res.setHeader('Content-Disposition', `inline; filename="${meta.fileName.replace(/"/g, '')}"`)
     res.setHeader('Cache-Control', 'private, max-age=3600')
-    res.send(pdf)
+    res.setHeader('Content-Length', String(range ? range.end - range.start + 1 : size))
+    if (range) {
+      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+    }
+    res.on('close', () => {
+      if (!res.writableEnded) opened.abort()
+    })
+    opened.stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(404).json({ error: 'PDF file not found' })
+      } else {
+        res.destroy()
+      }
+    })
+    opened.stream.pipe(res)
   } catch {
-    res.status(404).json({ error: 'PDF file not found' })
+    if (!res.headersSent) {
+      res.status(404).json({ error: 'PDF file not found' })
+    }
   }
 })
 

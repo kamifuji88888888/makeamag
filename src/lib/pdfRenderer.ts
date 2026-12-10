@@ -236,10 +236,25 @@ async function destroyPdf(pdf: PdfJs.PDFDocumentProxy) {
   }
 }
 
+export interface RenderedPdfPage {
+  index: number
+  image: string
+  text: string
+  pageCount: number
+  aspectRatio: number
+}
+
+interface RenderHooks {
+  onPage?: (page: RenderedPdfPage) => void
+  isCancelled?: () => boolean
+  cachedPage?: (index: number) => { image: string; text: string } | null
+}
+
 async function renderPages(
   pdf: PdfJs.PDFDocumentProxy,
   onProgress?: (progress: number) => void,
   options: RenderPdfOptions = {},
+  hooks: RenderHooks = {},
 ): Promise<PdfRenderResult> {
   const maxRenderWidth = options.maxRenderWidth ?? MAX_RENDER_WIDTH
   const jpegQuality = options.jpegQuality ?? 0.88
@@ -250,10 +265,28 @@ async function renderPages(
   const firstPage = await pdf.getPage(1)
   const baseViewport = firstPage.getViewport({ scale: 1 })
   const scale = maxRenderWidth / baseViewport.width
+  const aspectRatio = baseViewport.width / baseViewport.height
 
   for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+    if (hooks.isCancelled?.()) break
+    const index = pageNum - 1
     try {
-      const page = await pdf.getPage(pageNum)
+      const cached = hooks.cachedPage?.(index)
+      if (cached?.image) {
+        images.push(cached.image)
+        pageTexts.push(cached.text ?? '')
+        hooks.onPage?.({
+          index,
+          image: cached.image,
+          text: cached.text ?? '',
+          pageCount: numPages,
+          aspectRatio,
+        })
+        onProgress?.(pageNum / numPages)
+        continue
+      }
+
+      const page = pageNum === 1 ? firstPage : await pdf.getPage(pageNum)
       const pageViewport = page.getViewport({ scale })
       const dataUrl = await renderPageToDataUrl(page, pageViewport, jpegQuality)
       if (pageNum === 1 && looksLikeMissingImages(dataUrl, pageViewport.width, pageViewport.height)) {
@@ -261,25 +294,23 @@ async function renderPages(
           'Photos in this PDF did not render (JPEG2000 decoder). Hard-refresh the page (Cmd+Shift+R), then upload again.',
         )
       }
-      images.push(dataUrl)
+      let text = ''
       try {
-        pageTexts.push(await extractPageText(page))
+        text = await extractPageText(page)
       } catch {
-        pageTexts.push('')
+        text = ''
       }
-      page.cleanup()
+      if (pageNum !== 1) page.cleanup()
+      images.push(dataUrl)
+      pageTexts.push(text)
+      hooks.onPage?.({ index, image: dataUrl, text, pageCount: numPages, aspectRatio })
       onProgress?.(pageNum / numPages)
-      if (pageNum % 2 === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new Error(`Failed to render page ${pageNum}: ${detail}`)
     }
   }
-
-  const aspectViewport = firstPage.getViewport({ scale })
-  const aspectRatio = aspectViewport.width / aspectViewport.height
 
   return { images, aspectRatio, pageCount: numPages, pageTexts }
 }
@@ -311,14 +342,42 @@ export async function renderPdfFromUrl(
   onProgress?: (progress: number) => void,
   options?: RenderPdfOptions,
 ): Promise<PdfRenderResult> {
+  const pdf = await openPdfUrl(url)
+  try {
+    return await renderPages(pdf, onProgress, options)
+  } finally {
+    await destroyPdf(pdf)
+  }
+}
+
+async function openPdfUrl(
+  url: string,
+  httpHeaders?: Record<string, string>,
+): Promise<PdfJs.PDFDocumentProxy> {
   const pdfjsLib = await getPdfJs()
   const optionsWithAssets = pdfDocumentOptions({ url })
   if (typeof optionsWithAssets.wasmUrl === 'string') {
     await ensureImageDecoders(optionsWithAssets.wasmUrl)
   }
-  const pdf = await pdfjsLib.getDocument(optionsWithAssets).promise
+  return pdfjsLib.getDocument({
+    ...optionsWithAssets,
+    // Range requests let page 1 render before the rest of a large PDF downloads.
+    disableStream: true,
+    withCredentials: true,
+    rangeChunkSize: 256 * 1024,
+    ...(httpHeaders && Object.keys(httpHeaders).length > 0 ? { httpHeaders } : {}),
+  }).promise
+}
+
+/** Paint pages as they render instead of waiting for the whole issue. */
+export async function renderPdfFromUrlProgressive(
+  url: string,
+  options: RenderPdfOptions | undefined,
+  hooks: RenderHooks & { httpHeaders?: Record<string, string> },
+): Promise<PdfRenderResult> {
+  const pdf = await openPdfUrl(url, hooks.httpHeaders)
   try {
-    return await renderPages(pdf, onProgress, options)
+    return await renderPages(pdf, undefined, options, hooks)
   } finally {
     await destroyPdf(pdf)
   }

@@ -17,7 +17,6 @@ import { normalizeBranding, normalizeContentRating, normalizeLeadCapture, normal
 import {
   clearAccessToken,
   fetchFlipbook,
-  fetchFlipbookPdf,
   getAccessToken,
   isLeadCaptureUnlocked,
   isMonetizationUnlocked,
@@ -25,7 +24,8 @@ import {
   unlockFlipbook,
   unlockMonetization,
 } from '../lib/api'
-import { getReaderRenderOptions, renderPdfFromBuffer } from '../lib/pdfRenderer'
+import { getReaderRenderOptions, renderPdfFromUrlProgressive } from '../lib/pdfRenderer'
+import { READER_PAGE_PLACEHOLDER, readReaderPageCache, writeReaderPage } from '../lib/readerPageCache'
 
 export type FlipbookLoadState =
   | { status: 'locked'; meta: FlipbookPublicMeta }
@@ -63,67 +63,33 @@ export function useFlipbookLoader(id: string | undefined) {
     fileName: 'Loading…',
   })
 
-  const loadPdf = useCallback(async (flipbookId: string, meta: FlipbookPublicMeta) => {
-    setState({
-      status: 'loading',
-      progress: 0.02,
-      fileName: meta.fileName,
-      statusLabel: 'Downloading…',
-    })
+  const loadPdf = useCallback(async (flipbookId: string, meta: FlipbookPublicMeta, isCancelled: () => boolean) => {
+    const byteSize = meta.pdfSizeBytes ?? 0
+    const cached = await readReaderPageCache(flipbookId, byteSize)
+    if (isCancelled()) return
 
-    try {
-      const buffer = await fetchFlipbookPdf(flipbookId, (ratio) => {
-        setState({
-          status: 'loading',
-          progress: 0.02 + ratio * 0.18,
-          fileName: meta.fileName,
-          statusLabel: 'Downloading…',
-        })
-      })
-      const render = (options: ReturnType<typeof getReaderRenderOptions>) =>
-        renderPdfFromBuffer(
-          buffer.slice(0),
-          (progress) => {
-            setState({
-              status: 'loading',
-              progress: 0.2 + progress * 0.8,
-              fileName: meta.fileName,
-              statusLabel: 'Rendering pages…',
-            })
-          },
-          options,
-        )
+    const monetization = normalizeMonetization(meta.monetization)
+    const leadCapture = normalizeLeadCapture(meta.leadCapture)
+    let images = cached?.images.slice() ?? []
+    let texts = cached?.texts.slice() ?? []
+    let aspectRatio = cached?.aspectRatio ?? 1
+    let opened = false
 
-      let result: Awaited<ReturnType<typeof renderPdfFromBuffer>>
-      try {
-        result = await render(getReaderRenderOptions(meta.pageCount))
-      } catch (firstError) {
-        const lighter = {
-          maxRenderWidth: 560,
-          jpegQuality: 0.62,
-        }
-        try {
-          result = await render(lighter)
-        } catch {
-          throw firstError
-        }
-      }
-
-      const monetization = normalizeMonetization(meta.monetization)
-      const leadCapture = normalizeLeadCapture(meta.leadCapture)
-
+    const publish = () => {
+      if (isCancelled() || images.length === 0) return
+      opened = true
       setState({
         status: 'ready',
         fileName: meta.fileName,
-        images: result.images,
-        aspectRatio: result.aspectRatio,
+        images: images.slice(),
+        aspectRatio,
         videoEmbeds: meta.videoEmbeds,
         linkHotspots: meta.linkHotspots ?? [],
         popUpPanels: meta.popUpPanels ?? [],
         popUpPanelStyle: normalizePopUpPanelStyle(meta.popUpPanelStyle),
         publication: normalizePublication(meta.publication),
         tableOfContents: meta.tableOfContents ?? [],
-        spreadView: meta.spreadView ?? result.aspectRatio > 1.15,
+        spreadView: meta.spreadView ?? aspectRatio > 1.15,
         branding: normalizeBranding(meta.branding),
         visibility: normalizeVisibility(meta.visibility),
         contentRating: normalizeContentRating(meta.contentRating),
@@ -133,16 +99,103 @@ export function useFlipbookLoader(id: string | undefined) {
         hasSubscriberAccess: meta.hasSubscriberAccess,
         monetizationUnlocked: isMonetizationUnlocked(flipbookId, monetization),
         leadCaptureUnlocked: isLeadCaptureUnlocked(flipbookId, leadCapture),
-        pageTexts: result.pageTexts,
+        pageTexts: texts.slice(),
         shortId: sharePathId(meta),
       })
+    }
+
+    if (cached?.complete) {
+      publish()
+      return
+    }
+
+    const openingCount = Math.min(2, cached?.pageCount ?? 2)
+    const cachedOpening =
+      Boolean(cached) &&
+      images.slice(0, openingCount).every((src) => src && src !== READER_PAGE_PLACEHOLDER)
+    if (cachedOpening) publish()
+    else {
+      setState({
+        status: 'loading',
+        progress: 0.08,
+        fileName: meta.fileName,
+        statusLabel: 'Opening…',
+      })
+    }
+
+    const token = getAccessToken(flipbookId)
+    let sinceFlush = 0
+
+    const render = (options: ReturnType<typeof getReaderRenderOptions>) =>
+      renderPdfFromUrlProgressive(
+        new URL(`/api/flipbooks/${flipbookId}/pdf`, window.location.origin).href,
+        options,
+        {
+          httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+          isCancelled,
+          cachedPage: (index) => {
+            const image = cached?.images[index]
+            if (!image || image === READER_PAGE_PLACEHOLDER) return null
+            return { image, text: cached?.texts[index] ?? '' }
+          },
+          onPage: (page) => {
+            if (isCancelled()) return
+            if (images.length !== page.pageCount) {
+              images = Array.from({ length: page.pageCount }, (_, index) => images[index] || READER_PAGE_PLACEHOLDER)
+              texts = Array.from({ length: page.pageCount }, (_, index) => texts[index] || '')
+            }
+            images[page.index] = page.image
+            texts[page.index] = page.text
+            aspectRatio = page.aspectRatio
+            if (cached?.images[page.index] !== page.image) {
+              void writeReaderPage(flipbookId, byteSize, page)
+            }
+            const needed = Math.min(2, page.pageCount)
+            const openingReady = images.slice(0, needed).every((src) => src !== READER_PAGE_PLACEHOLDER)
+            const finished = page.index >= page.pageCount - 1
+            if (!opened && openingReady) {
+              publish()
+              sinceFlush = 0
+              return
+            }
+            sinceFlush += 1
+            if (finished || sinceFlush >= 4) {
+              sinceFlush = 0
+              publish()
+            }
+          },
+        },
+      )
+
+    try {
+      await render(getReaderRenderOptions(meta.pageCount || cached?.pageCount))
+      if (isCancelled()) return
+      if (!opened) throw new Error('Could not open this magazine')
+      publish()
     } catch (error) {
-      if (error instanceof Error && error.message === 'Password required') {
+      if (isCancelled()) return
+      const message = error instanceof Error ? error.message : ''
+      if (/401|password required/i.test(message)) {
         clearAccessToken(flipbookId)
         setState({ status: 'locked', meta })
         return
       }
-      throw error
+      if (opened) return
+      try {
+        images = cached?.images.slice() ?? []
+        texts = cached?.texts.slice() ?? []
+        await render({ maxRenderWidth: 560, jpegQuality: 0.62 })
+        publish()
+      } catch (retryError) {
+        if (isCancelled() || opened) return
+        const retryMessage = retryError instanceof Error ? retryError.message : ''
+        if (/401|password required/i.test(retryMessage)) {
+          clearAccessToken(flipbookId)
+          setState({ status: 'locked', meta })
+          return
+        }
+        throw retryError
+      }
     }
   }, [])
 
@@ -165,7 +218,7 @@ export function useFlipbookLoader(id: string | undefined) {
           return
         }
 
-        await loadPdf(flipbookId, meta)
+        await loadPdf(flipbookId, meta, () => cancelled)
       } catch (error) {
         if (!cancelled) {
           const message =
@@ -186,7 +239,7 @@ export function useFlipbookLoader(id: string | undefined) {
       if (!id) return
       await unlockFlipbook(id, password)
       const meta = await fetchFlipbook(id)
-      await loadPdf(id, meta)
+      await loadPdf(id, meta, () => false)
     },
     [id, loadPdf],
   )

@@ -134,6 +134,8 @@ export interface FlipbookPublicMeta {
   leadCapture: LeadCaptureConfig
   /** Present when the publisher reported page count (library display). */
   pageCount?: number
+  /** PDF size in bytes, used to cache rendered reader pages. */
+  pdfSizeBytes?: number
 }
 
 export interface FlipbookStoredMeta extends Omit<FlipbookPublicMeta, 'shortId'> {
@@ -505,6 +507,9 @@ export function toPublicMeta(meta: FlipbookStoredMeta): FlipbookPublicMeta {
     leadCapture: normalizeLeadCapture(meta.leadCapture),
     ...(typeof meta.pageCount === 'number' && meta.pageCount > 0
       ? { pageCount: meta.pageCount }
+      : {}),
+    ...(typeof meta.pdfSizeBytes === 'number' && meta.pdfSizeBytes > 0
+      ? { pdfSizeBytes: meta.pdfSizeBytes }
       : {}),
   }
 }
