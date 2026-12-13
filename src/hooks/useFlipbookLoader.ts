@@ -91,18 +91,17 @@ export function useFlipbookLoader(id: string | undefined) {
     status: 'loading',
     progress: 0,
     fileName: 'Loading…',
+    statusLabel: 'Opening…',
   })
 
   const loadPdf = useCallback(async (flipbookId: string, meta: FlipbookPublicMeta, isCancelled: () => boolean) => {
     const byteSize = meta.pdfSizeBytes ?? 0
-    const cached = await readReaderPageCache(flipbookId, byteSize)
-    if (isCancelled()) return
 
     const monetization = normalizeMonetization(meta.monetization)
     const leadCapture = normalizeLeadCapture(meta.leadCapture)
-    let images = cached?.images.slice() ?? []
-    let texts = cached?.texts.slice() ?? []
-    let aspectRatio = cached?.aspectRatio ?? 1
+    let images: string[] = []
+    let texts: string[] = []
+    let aspectRatio = 1
     let opened = false
 
     const publish = () => {
@@ -134,8 +133,33 @@ export function useFlipbookLoader(id: string | undefined) {
       })
     }
 
+    if (!hasPreparedPages(meta) && (meta.pageCount ?? 0) > 0) {
+      await openOnCover()
+    }
+
+    async function openOnCover() {
+      const count = meta.pageCount ?? 0
+      if (count < 1 || opened || isCancelled()) return
+      const size = await loadImageSize(coverImageUrl(flipbookId), 4000)
+      if (isCancelled() || opened || !size) return
+      aspectRatio = size.width / size.height
+      images = Array.from({ length: count }, (_, index) =>
+        index === 0 ? coverImageUrl(flipbookId) : READER_PAGE_PLACEHOLDER,
+      )
+      texts = Array.from({ length: count }, () => '')
+      publish()
+    }
+
     const usedPreparedPages = await followPreparedPages()
     if (usedPreparedPages || isCancelled()) return
+
+    const cached = await readReaderPageCache(flipbookId, byteSize)
+    if (isCancelled()) return
+    if (cached && (!opened || cached.complete)) {
+      images = cached.images.slice()
+      texts = cached.texts.slice()
+      aspectRatio = cached.aspectRatio || aspectRatio
+    }
 
     async function followPreparedPages() {
       let current = meta
@@ -180,7 +204,7 @@ export function useFlipbookLoader(id: string | undefined) {
       }
 
       if (hasPreparedPages(current)) await show()
-      else {
+      else if (!opened) {
         setState({
           status: 'loading',
           progress: 0.04,
@@ -218,12 +242,10 @@ export function useFlipbookLoader(id: string | undefined) {
       }
 
       if (isCancelled()) return true
-      if (opened || hasPreparedPages(current)) {
-        if (hasPreparedPages(current)) await show()
-        await pullTexts()
-        return true
-      }
-      return false
+      if (!hasPreparedPages(current)) return false
+      await show()
+      await pullTexts()
+      return true
     }
 
     if (cached?.complete) {
@@ -232,14 +254,16 @@ export function useFlipbookLoader(id: string | undefined) {
     }
 
     const cachedOpening = Boolean(cached?.images[0] && cached.images[0] !== READER_PAGE_PLACEHOLDER)
-    if (cachedOpening) publish()
-    else {
-      setState({
-        status: 'loading',
-        progress: 0.08,
-        fileName: meta.fileName,
-        statusLabel: 'Opening…',
-      })
+    if (!opened) {
+      if (cachedOpening) publish()
+      else {
+        setState({
+          status: 'loading',
+          progress: 0.08,
+          fileName: meta.fileName,
+          statusLabel: 'Opening…',
+        })
+      }
     }
 
     const showProgress = (progress: number, statusLabel: string) => {

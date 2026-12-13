@@ -15,6 +15,7 @@ export function LoadingProgress({
 }: LoadingProgressProps) {
   const percent = Math.round(progress * 100)
   const [coverFailed, setCoverFailed] = useState(false)
+  const waiting = percent < 1
 
   return (
     <div className="mx-auto w-full max-w-md text-center">
@@ -26,18 +27,23 @@ export function LoadingProgress({
           onError={() => setCoverFailed(true)}
         />
       ) : null}
-      <p className="mb-2 text-[3.5rem] font-semibold leading-none tracking-tight text-apple-text">
-        {percent}%
-      </p>
+      {waiting ? null : (
+        <p className="mb-2 text-[3.5rem] font-semibold leading-none tracking-tight text-apple-text">
+          {percent}%
+        </p>
+      )}
       <h3 className="mb-2 text-[1.375rem] font-semibold tracking-tight text-apple-text">
-        Preparing your flipbook
+        {waiting ? 'Opening your magazine' : 'Preparing your flipbook'}
       </h3>
       <p className="mb-8 truncate text-[1.0625rem] text-apple-muted">{fileName}</p>
 
       <div className="apple-progress-track">
-        <div className="apple-progress-fill" style={{ width: `${percent}%` }} />
+        <div
+          className={waiting ? 'apple-progress-fill apple-progress-fill--waiting' : 'apple-progress-fill'}
+          style={waiting ? undefined : { width: `${percent}%` }}
+        />
       </div>
-      <p className="mt-4 text-sm text-apple-muted">{statusLabel}</p>
+      <p className="mt-4 text-sm text-apple-muted">{waiting ? 'Opening…' : statusLabel}</p>
     </div>
   )
 }
