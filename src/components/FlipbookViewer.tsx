@@ -29,7 +29,7 @@ import { createStripeCheckout, getShareUrl } from '../lib/api'
 import { useFlipbookAnalytics } from '../hooks/useFlipbookAnalytics'
 import { READER_PAGE_PLACEHOLDER } from '../lib/readerPageCache'
 import { useFlipbookZoom } from '../hooks/useFlipbookZoom'
-import { usePageTurnSound } from '../hooks/usePageTurnSound'
+import { usePageTurnSound, usePageTurnVolume } from '../hooks/usePageTurnSound'
 import { FlipbookControls } from './FlipbookControls'
 import { FlipbookOverlayProvider } from './FlipbookOverlayContext'
 import { FlipbookPage } from './FlipbookPage'
@@ -335,7 +335,7 @@ export function FlipbookViewer({
   const [leadCaptureDismissed, setLeadCaptureDismissed] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showThumbnails, setShowThumbnails] = useState(false)
-  const [soundEnabled, setSoundEnabled] = useState(true)
+  const { percent: pageTurnVolume, restore: pageTurnRestore, setPercent: setPageTurnVolume } = usePageTurnVolume()
   const [showVideoEditor, setShowVideoEditor] = useState(false)
   const [showPublisherPanel, setShowPublisherPanel] = useState(false)
   const [showReportDialog, setShowReportDialog] = useState(false)
@@ -355,7 +355,7 @@ export function FlipbookViewer({
   const [layoutSpread, setLayoutSpread] = useState(() => preferSpreadForViewport())
   const wasPublishing = useRef(false)
   const initialPageApplied = useRef(false)
-  const { play, unlock } = usePageTurnSound(soundEnabled)
+  const { play, unlock } = usePageTurnSound(pageTurnVolume)
 
   // Mobile opens single-page; desktop opens double-page. Manual Page/Spread toggles stick.
   useEffect(() => {
@@ -956,7 +956,7 @@ export function FlipbookViewer({
             <FlipbookControls
               currentPage={currentPage}
               totalPages={totalPages}
-              soundEnabled={soundEnabled}
+              soundVolume={pageTurnVolume}
               mode={mode}
               isPublishing={isPublishing}
               flipbookId={flipbookId}
@@ -972,7 +972,17 @@ export function FlipbookViewer({
               onPrev={flipPrev}
               onNext={flipNext}
               onGoToPage={goToPage}
-              onToggleSound={() => setSoundEnabled((v) => !v)}
+              onToggleSound={() => {
+                if (pageTurnVolume > 0) {
+                  setPageTurnVolume(0)
+                  return
+                }
+                const next = pageTurnRestore || 25
+                setPageTurnVolume(next)
+                play(next)
+              }}
+              onSoundVolumeChange={setPageTurnVolume}
+              onSoundVolumePreview={(volume) => play(volume)}
               onUploadNew={onUploadNew}
               onFullscreen={mode === 'editor' ? toggleFullscreen : undefined}
               onAddVideo={

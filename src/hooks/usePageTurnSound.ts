@@ -1,6 +1,59 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
-const PAGE_TURN_VOLUME = 0.2
+const STORAGE_KEY = 'makeamag.pageTurnVolume'
+/** Matches the previous fixed level, with room to turn it up. */
+const DEFAULT_PERCENT = 25
+const MAX_GAIN = 0.3
+
+export interface PageTurnVolume {
+  percent: number
+  restore: number
+}
+
+function clampPercent(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_PERCENT
+  return Math.min(100, Math.max(0, Math.round(value)))
+}
+
+export function readPageTurnVolume(): PageTurnVolume {
+  const fallback = { percent: DEFAULT_PERCENT, restore: DEFAULT_PERCENT }
+  if (typeof window === 'undefined') return fallback
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as { percent?: number; restore?: number }
+    const percent = clampPercent(parsed.percent ?? DEFAULT_PERCENT)
+    const restore = clampPercent(parsed.restore ?? DEFAULT_PERCENT) || DEFAULT_PERCENT
+    return { percent, restore }
+  } catch {
+    return fallback
+  }
+}
+
+function writePageTurnVolume(value: PageTurnVolume) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+  } catch {
+    // Ignore quota / private mode failures.
+  }
+}
+
+export function usePageTurnVolume() {
+  const [value, setValue] = useState(readPageTurnVolume)
+
+  const setPercent = useCallback((percent: number) => {
+    setValue((prev) => {
+      const nextPercent = clampPercent(percent)
+      const restore = nextPercent > 0 ? nextPercent : prev.restore || DEFAULT_PERCENT
+      const next = { percent: nextPercent, restore }
+      writePageTurnVolume(next)
+      return next
+    })
+  }, [])
+
+  return { percent: value.percent, restore: value.restore, setPercent }
+}
 
 let sharedContext: AudioContext | null = null
 
@@ -11,7 +64,7 @@ function getAudioContext(): AudioContext {
   return sharedContext
 }
 
-function synthesizePageTurn(ctx: AudioContext) {
+function synthesizePageTurn(ctx: AudioContext, percent: number) {
   const duration = 0.18
   const sampleRate = ctx.sampleRate
   const length = Math.floor(sampleRate * duration)
@@ -38,7 +91,7 @@ function synthesizePageTurn(ctx: AudioContext) {
   highpass.frequency.value = 300
 
   const gain = ctx.createGain()
-  gain.gain.setValueAtTime(PAGE_TURN_VOLUME * 0.35, ctx.currentTime)
+  gain.gain.setValueAtTime(Math.max(0.001, (percent / 100) * MAX_GAIN), ctx.currentTime)
   gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration)
 
   noise.connect(bandpass)
@@ -50,18 +103,16 @@ function synthesizePageTurn(ctx: AudioContext) {
   noise.stop(ctx.currentTime + duration)
 }
 
-export function usePageTurnSound(enabled: boolean) {
+export function usePageTurnSound(percent: number) {
   const lastPlayed = useRef(0)
   // react-pageflip often keeps the first onFlip handler, so play() must read
-  // the latest mute state from a ref instead of a closed-over boolean.
-  const enabledRef = useRef(enabled)
+  // the latest volume from a ref instead of a closed-over number.
+  const percentRef = useRef(percent)
+  percentRef.current = percent
 
-  useEffect(() => {
-    enabledRef.current = enabled
-  }, [enabled])
-
-  const play = useCallback(() => {
-    if (!enabledRef.current) return
+  const play = useCallback((override?: number) => {
+    const level = override ?? percentRef.current
+    if (level <= 0) return
 
     const now = Date.now()
     if (now - lastPlayed.current < 120) return
@@ -72,7 +123,7 @@ export function usePageTurnSound(enabled: boolean) {
       void ctx.resume()
     }
 
-    synthesizePageTurn(ctx)
+    synthesizePageTurn(ctx, level)
   }, [])
 
   const unlock = useCallback(() => {

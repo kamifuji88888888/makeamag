@@ -4,7 +4,7 @@ import { FlipbookZoomControls } from './FlipbookZoomControls'
 interface FlipbookControlsProps {
   currentPage: number
   totalPages: number
-  soundEnabled: boolean
+  soundVolume: number
   mode: 'editor' | 'shared' | 'embed'
   isPublishing?: boolean
   flipbookId?: string | null
@@ -20,6 +20,8 @@ interface FlipbookControlsProps {
   onNext: () => void
   onGoToPage: (pageIndex: number) => void
   onToggleSound: () => void
+  onSoundVolumeChange: (volume: number) => void
+  onSoundVolumePreview: (volume: number) => void
   onUploadNew?: () => void
   onFullscreen?: () => void
   onAddVideo?: () => void
@@ -39,7 +41,7 @@ interface FlipbookControlsProps {
 export function FlipbookControls({
   currentPage,
   totalPages,
-  soundEnabled,
+  soundVolume,
   mode,
   isPublishing,
   flipbookId = null,
@@ -55,6 +57,8 @@ export function FlipbookControls({
   onNext,
   onGoToPage,
   onToggleSound,
+  onSoundVolumeChange,
+  onSoundVolumePreview,
   onUploadNew,
   onFullscreen,
   onAddVideo,
@@ -171,25 +175,44 @@ export function FlipbookControls({
 
       <div className="mx-1 h-5 w-px bg-apple-border-light" />
 
-      <button
-        type="button"
-        onClick={onToggleSound}
-        aria-label={soundEnabled ? 'Mute page turn sound' : 'Enable page turn sound'}
-        className={[
-          iconBtn,
-          soundEnabled ? 'bg-apple-blue/10 text-apple-blue' : 'text-apple-muted',
-        ].join(' ')}
-      >
-        {soundEnabled ? (
-          <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
-          </svg>
-        ) : (
-          <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
-          </svg>
-        )}
-      </button>
+      <div className="flex items-center gap-1" role="group" aria-label="Page turn volume">
+        <button
+          type="button"
+          onClick={onToggleSound}
+          aria-label={soundVolume > 0 ? 'Mute page turn sound' : 'Enable page turn sound'}
+          aria-pressed={soundVolume > 0}
+          className={[
+            iconBtn,
+            soundVolume > 0 ? 'bg-apple-blue/10 text-apple-blue' : 'text-apple-muted',
+          ].join(' ')}
+        >
+          {soundVolume > 0 ? (
+            <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+            </svg>
+          ) : (
+            <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+            </svg>
+          )}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={soundVolume}
+          onChange={(event) => onSoundVolumeChange(Number(event.target.value))}
+          onPointerUp={(event) => onSoundVolumePreview(Number(event.currentTarget.value))}
+          onKeyUp={(event) => onSoundVolumePreview(Number(event.currentTarget.value))}
+          className="flipbook-zoom-slider w-[4.25rem] shrink-0"
+          aria-label="Page turn volume"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={soundVolume}
+          aria-valuetext={soundVolume === 0 ? 'Muted' : `${soundVolume}%`}
+        />
+      </div>
 
       {mode === 'editor' && onOpenPublisher && (
         <button type="button" onClick={onOpenPublisher} disabled={positionMode} className="apple-btn-ghost disabled:opacity-40">
