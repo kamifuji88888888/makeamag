@@ -91,6 +91,7 @@ import {
   syncStripePrice,
   verifyStripeCheckoutSession,
 } from './stripe.js'
+import { createPageImageQueue } from './pageImages.js'
 
 const clientUrl = process.env.CLIENT_URL ?? 'http://localhost:5173'
 
@@ -99,6 +100,7 @@ const DATA_DIR = path.join(__dirname, 'data')
 const PORT = Number(process.env.PORT) || 3001
 const isProduction = process.env.NODE_ENV === 'production'
 const storage = createStorage()
+const pageImages = createPageImageQueue(storage)
 const domains = createDomainRegistry(DATA_DIR)
 const shortIds = createShortIdRegistry(DATA_DIR)
 const analytics = createAnalyticsStore(DATA_DIR)
@@ -737,7 +739,8 @@ app.post('/api/flipbooks', upload.single('pdf'), async (req, res) => {
 
     await storage.saveMeta(meta)
     await syncBrandingDomain(meta)
-    res.status(201).json(toPublicMeta(meta))
+    await pageImages.hold(meta.id)
+    res.status(201).json(toPublicMeta(await storage.readMeta(meta.id) ?? meta))
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Upload failed'
     res.status(500).json({ error: message })
@@ -881,6 +884,86 @@ function parseByteRange(
   return { start, end }
 }
 
+function pageImageCacheControl(meta: FlipbookStoredMeta) {
+  if (meta.passwordHash) return 'private, no-store'
+  return 'public, max-age=31536000, immutable'
+}
+
+app.get('/api/flipbooks/:id/pages/:version/:pageFile', async (req, res) => {
+  const meta = await resolveFlipbookMeta(req.params.id)
+  if (!meta) {
+    res.status(404).json({ error: 'Page not found' })
+    return
+  }
+
+  const session = readSessionFromRequest(req)
+  if (respondIfUnavailable(meta, res, session)) return
+  if (!canAccessPdf(meta, req, session)) {
+    res.status(401).json({ error: 'Password required' })
+    return
+  }
+
+  const version = Number(req.params.version)
+  const pageNumber = Number(String(req.params.pageFile).replace(/\.jpg$/i, ''))
+  if (!Number.isInteger(version) || version < 1 || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) {
+    res.status(404).json({ error: 'Page not found' })
+    return
+  }
+  if (meta.pageImageVersion !== version || pageNumber > (meta.pagesReady ?? 0)) {
+    res.status(404).json({ error: 'Page not found' })
+    return
+  }
+
+  const file = await storage.readPageFile(meta.id, version, `${pageNumber}.jpg`)
+  if (!file) {
+    res.status(404).json({ error: 'Page not found' })
+    return
+  }
+
+  res.setHeader('Content-Type', 'image/jpeg')
+  res.setHeader('Content-Length', String(file.buffer.length))
+  res.setHeader('Cache-Control', pageImageCacheControl(meta))
+  res.send(file.buffer)
+})
+
+app.get('/api/flipbooks/:id/page-texts/:version', async (req, res) => {
+  const meta = await resolveFlipbookMeta(req.params.id)
+  if (!meta) {
+    res.status(404).json({ error: 'Flipbook not found' })
+    return
+  }
+
+  const session = readSessionFromRequest(req)
+  if (respondIfUnavailable(meta, res, session)) return
+  if (!canAccessPdf(meta, req, session)) {
+    res.status(401).json({ error: 'Password required' })
+    return
+  }
+
+  const version = Number(req.params.version)
+  if (!Number.isInteger(version) || meta.pageImageVersion !== version) {
+    res.status(404).json({ error: 'Page text not found' })
+    return
+  }
+
+  const file = await storage.readPageFile(meta.id, version, 'texts.json')
+  if (!file) {
+    res.status(404).json({ error: 'Page text not found' })
+    return
+  }
+
+  try {
+    const parsed = JSON.parse(file.buffer.toString('utf8')) as { texts?: unknown }
+    const texts = Array.isArray(parsed.texts)
+      ? parsed.texts.filter((item): item is string => typeof item === 'string')
+      : []
+    res.setHeader('Cache-Control', pageImageCacheControl(meta))
+    res.json({ texts })
+  } catch {
+    res.status(404).json({ error: 'Page text not found' })
+  }
+})
+
 app.get('/api/flipbooks/:id/pdf', async (req, res) => {
   const meta = await resolveFlipbookMeta(req.params.id)
   if (!meta) {
@@ -968,7 +1051,8 @@ app.post('/api/flipbooks/:id/pdf', upload.single('pdf'), async (req, res) => {
     const pageCount = parsePageCount(req.body.pageCount)
     if (pageCount) meta.pageCount = pageCount
     await storage.saveMeta(meta)
-    res.json(toPublicMeta(meta))
+    await pageImages.hold(meta.id)
+    res.json(toPublicMeta(await storage.readMeta(meta.id) ?? meta))
   } catch (error) {
     const message = error instanceof Error ? error.message : 'PDF replacement failed'
     res.status(500).json({ error: message })
@@ -1736,4 +1820,7 @@ if (isProduction) {
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`MakeAMag server running on http://0.0.0.0:${PORT}`)
+  void pageImages.backfill().catch((error) => {
+    console.error('[pages] backfill failed', error)
+  })
 })

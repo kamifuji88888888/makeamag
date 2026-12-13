@@ -111,6 +111,7 @@ export function FlipbookViewScreen({ id, isCustomDomain = false }: FlipbookViewS
           progress={state.progress}
           fileName={state.fileName}
           statusLabel={state.statusLabel}
+          coverUrl={id ? `/api/flipbooks/${encodeURIComponent(id)}/cover` : undefined}
         />
       </div>
     )

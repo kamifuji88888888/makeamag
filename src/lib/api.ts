@@ -287,6 +287,19 @@ export async function fetchFlipbook(id: string): Promise<FlipbookPublicMeta> {
   return response.json() as Promise<FlipbookPublicMeta>
 }
 
+export async function fetchFlipbookPageTexts(id: string, version: number): Promise<string[]> {
+  const headers: Record<string, string> = {}
+  const token = getAccessToken(id)
+  if (token) headers.Authorization = `Bearer ${token}`
+  const response = await fetch(`${API_BASE}/flipbooks/${id}/page-texts/${version}`, {
+    headers,
+    credentials: 'include',
+  })
+  if (!response.ok) return []
+  const data = (await response.json()) as { texts?: unknown }
+  return Array.isArray(data.texts) ? data.texts.filter((item): item is string => typeof item === 'string') : []
+}
+
 export async function unlockFlipbook(
   id: string,
   password: string,

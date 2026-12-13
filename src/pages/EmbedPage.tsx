@@ -116,6 +116,7 @@ export function EmbedPage() {
           progress={state.progress}
           fileName={state.fileName}
           statusLabel={state.statusLabel}
+          coverUrl={id ? `/api/flipbooks/${encodeURIComponent(id)}/cover` : undefined}
         />
       </div>
     )

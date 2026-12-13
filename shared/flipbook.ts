@@ -104,6 +104,7 @@ export interface CapturedLead {
 export type FlipbookVisibility = 'public' | 'unlisted'
 export type ContentRating = 'standard' | 'mature'
 export type ModerationStatus = 'active' | 'hidden'
+export type PageImagesStatus = 'pending' | 'ready' | 'failed'
 
 export const DEFAULT_VISIBILITY: FlipbookVisibility = 'public'
 export const DEFAULT_CONTENT_RATING: ContentRating = 'standard'
@@ -136,6 +137,12 @@ export interface FlipbookPublicMeta {
   pageCount?: number
   /** PDF size in bytes, used to cache rendered reader pages. */
   pdfSizeBytes?: number
+  /** Version segment in prepared page image URLs. Changes when the PDF is re-rendered. */
+  pageImageVersion?: number
+  /** How many prepared page images can be shown. */
+  pagesReady?: number
+  /** Server-side page images. Pending issues open on the cover until the first page exists. */
+  pageImagesStatus?: PageImagesStatus
 }
 
 export interface FlipbookStoredMeta extends Omit<FlipbookPublicMeta, 'shortId'> {
@@ -154,6 +161,9 @@ export interface FlipbookStoredMeta extends Omit<FlipbookPublicMeta, 'shortId'> 
   pdfSizeBytes?: number
   /** Page count from the publisher client (for library list display). */
   pageCount?: number
+  pageImageVersion?: number
+  pagesReady?: number
+  pageImagesStatus?: PageImagesStatus
   moderatedAt?: string
   moderatedReason?: string
 }
@@ -511,7 +521,44 @@ export function toPublicMeta(meta: FlipbookStoredMeta): FlipbookPublicMeta {
     ...(typeof meta.pdfSizeBytes === 'number' && meta.pdfSizeBytes > 0
       ? { pdfSizeBytes: meta.pdfSizeBytes }
       : {}),
+    ...(meta.pageImagesStatus
+      ? {
+          pageImagesStatus: meta.pageImagesStatus,
+          pagesReady: typeof meta.pagesReady === 'number' ? meta.pagesReady : 0,
+          ...(typeof meta.pageImageVersion === 'number' && meta.pageImageVersion > 0
+            ? { pageImageVersion: meta.pageImageVersion }
+            : {}),
+        }
+      : {}),
   }
+}
+
+export function hasPreparedPages(
+  meta: Pick<FlipbookPublicMeta, 'pageImageVersion' | 'pagesReady' | 'pageImagesStatus'>,
+): boolean {
+  return Boolean(
+    meta.pageImageVersion &&
+      (meta.pagesReady ?? 0) > 0 &&
+      meta.pageImagesStatus !== 'failed',
+  )
+}
+
+export function isPreparingPages(
+  meta: Pick<FlipbookPublicMeta, 'pageImageVersion' | 'pagesReady' | 'pageImagesStatus'>,
+): boolean {
+  return meta.pageImagesStatus === 'pending' && !hasPreparedPages(meta)
+}
+
+/** Public page image. Password issues append the reader access token for <img> requests. */
+export function flipbookPageImagePath(
+  flipbookId: string,
+  version: number,
+  pageNumber: number,
+  accessToken?: string | null,
+): string {
+  const path = `/api/flipbooks/${encodeURIComponent(flipbookId)}/pages/${version}/${pageNumber}.jpg`
+  if (!accessToken) return path
+  return `${path}?t=${encodeURIComponent(accessToken)}`
 }
 
 /** Prefer the short public id for share/embed/reader path segments. */

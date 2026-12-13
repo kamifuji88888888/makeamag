@@ -9,12 +9,18 @@ export function createLocalStorage(dataDir: string): StorageProvider {
   const metaDir = path.join(dataDir, 'meta')
   const logoDir = path.join(dataDir, 'logos')
   const coverDir = path.join(dataDir, 'covers')
+  const pagesDir = path.join(dataDir, 'pages')
 
   async function ensureDirs() {
     await fs.mkdir(pdfDir, { recursive: true })
     await fs.mkdir(metaDir, { recursive: true })
     await fs.mkdir(logoDir, { recursive: true })
     await fs.mkdir(coverDir, { recursive: true })
+    await fs.mkdir(pagesDir, { recursive: true })
+  }
+
+  function pageFilePath(id: string, version: number, name: string) {
+    return path.join(pagesDir, id, String(version), name)
   }
 
   function logoPath(id: string) {
@@ -122,6 +128,7 @@ export function createLocalStorage(dataDir: string): StorageProvider {
       }
       await this.deleteLogo(id)
       await this.deleteCover(id)
+      await fs.rm(path.join(pagesDir, id), { recursive: true, force: true })
     },
 
     async saveLogo(id, buffer, contentType) {
@@ -168,6 +175,38 @@ export function createLocalStorage(dataDir: string): StorageProvider {
     async deleteCover(id) {
       await fs.rm(coverPath(id), { force: true })
       await fs.rm(coverMetaPath(id), { force: true })
+    },
+
+    async savePageFile(id, version, name, buffer) {
+      await ensureDirs()
+      const filePath = pageFilePath(id, version, name)
+      await fs.mkdir(path.dirname(filePath), { recursive: true })
+      await fs.writeFile(filePath, buffer)
+    },
+
+    async readPageFile(id, version, name) {
+      try {
+        const buffer = await fs.readFile(pageFilePath(id, version, name))
+        const contentType = name.endsWith('.json') ? 'application/json' : 'image/jpeg'
+        return { buffer, contentType }
+      } catch {
+        return null
+      }
+    },
+
+    async deleteOtherPageVersions(id, keepVersion) {
+      const root = path.join(pagesDir, id)
+      let versions: string[]
+      try {
+        versions = await fs.readdir(root)
+      } catch {
+        return
+      }
+      await Promise.all(
+        versions
+          .filter((version) => version !== String(keepVersion))
+          .map((version) => fs.rm(path.join(root, version), { recursive: true, force: true })),
+      )
     },
   }
 }

@@ -63,6 +63,16 @@ async function ensureImageDecoders(wasmUrl: string) {
   }
 }
 
+/** Start the JPEG2000 decoder fetch before a large PDF download finishes. */
+export function preloadPdfDecoders(): void {
+  if (typeof window === 'undefined') return
+  const assets = window.__makeamagPdfjsAssets
+  const wasmUrl = assets?.wasmUrl ?? absoluteAssetUrl('/pdfjs/wasm/')
+  void ensureImageDecoders(wasmUrl).catch(() => {
+    // loadPdf surfaces a real failure if rendering actually needs the decoder.
+  })
+}
+
 async function getPdfJs(): Promise<PdfJsModule> {
   if (window.__makeamagPdfjs) {
     return window.__makeamagPdfjs
@@ -150,32 +160,18 @@ async function loadPdf(data: ArrayBuffer) {
 function createPageCanvas(pageViewport: { width: number; height: number }) {
   const width = Math.max(1, Math.floor(pageViewport.width))
   const height = Math.max(1, Math.floor(pageViewport.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
 
-  const renderCanvas = document.createElement('canvas')
-  renderCanvas.width = width
-  renderCanvas.height = height
-
-  const renderContext = renderCanvas.getContext('2d', { alpha: true })
-  if (!renderContext) {
+  const context = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d')
+  if (!context) {
     throw new Error('Could not create canvas context for PDF rendering')
   }
 
-  renderContext.fillStyle = '#ffffff'
-  renderContext.fillRect(0, 0, width, height)
-
-  const outputCanvas = document.createElement('canvas')
-  outputCanvas.width = width
-  outputCanvas.height = height
-
-  const outputContext = outputCanvas.getContext('2d', { alpha: false })
-  if (!outputContext) {
-    throw new Error('Could not create output canvas for PDF rendering')
-  }
-
-  outputContext.fillStyle = '#ffffff'
-  outputContext.fillRect(0, 0, width, height)
-
-  return { renderCanvas, renderContext, outputCanvas, outputContext }
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, width, height)
+  return { canvas, context }
 }
 
 function canvasToDataUrl(canvas: HTMLCanvasElement, jpegQuality = 0.88): string {
@@ -199,11 +195,11 @@ async function renderPageToDataUrl(
   jpegQuality: number,
 ): Promise<string> {
   const pdfjsLib = await getPdfJs()
-  const { renderCanvas, renderContext, outputCanvas, outputContext } = createPageCanvas(pageViewport)
+  const { canvas, context } = createPageCanvas(pageViewport)
 
   const renderTask = page.render({
-    canvas: renderCanvas,
-    canvasContext: renderContext,
+    canvas,
+    canvasContext: context,
     viewport: pageViewport,
     intent: 'display',
     annotationMode: pdfjsLib.AnnotationMode.DISABLE,
@@ -212,12 +208,9 @@ async function renderPageToDataUrl(
 
   await renderTask.promise
 
-  outputContext.drawImage(renderCanvas, 0, 0)
-  const dataUrl = canvasToDataUrl(outputCanvas, jpegQuality)
-  renderCanvas.width = 0
-  renderCanvas.height = 0
-  outputCanvas.width = 0
-  outputCanvas.height = 0
+  const dataUrl = canvasToDataUrl(canvas, jpegQuality)
+  canvas.width = 0
+  canvas.height = 0
   return dataUrl
 }
 
@@ -273,16 +266,27 @@ async function renderPages(
     try {
       const cached = hooks.cachedPage?.(index)
       if (cached?.image) {
+        let text = cached.text ?? ''
+        if (!text) {
+          try {
+            const page = pageNum === 1 ? firstPage : await pdf.getPage(pageNum)
+            text = await extractPageText(page)
+            if (pageNum !== 1) page.cleanup()
+          } catch {
+            text = ''
+          }
+        }
         images.push(cached.image)
-        pageTexts.push(cached.text ?? '')
+        pageTexts.push(text)
         hooks.onPage?.({
           index,
           image: cached.image,
-          text: cached.text ?? '',
+          text,
           pageCount: numPages,
           aspectRatio,
         })
         onProgress?.(pageNum / numPages)
+        await yieldToBrowser()
         continue
       }
 
@@ -305,7 +309,7 @@ async function renderPages(
       pageTexts.push(text)
       hooks.onPage?.({ index, image: dataUrl, text, pageCount: numPages, aspectRatio })
       onProgress?.(pageNum / numPages)
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await yieldToBrowser()
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new Error(`Failed to render page ${pageNum}: ${detail}`)
@@ -328,10 +332,11 @@ export async function renderPdfFromBuffer(
   data: ArrayBuffer,
   onProgress?: (progress: number) => void,
   options?: RenderPdfOptions,
+  hooks?: RenderHooks,
 ): Promise<PdfRenderResult> {
   const pdf = await loadPdf(data)
   try {
-    return await renderPages(pdf, onProgress, options)
+    return await renderPages(pdf, onProgress, options, hooks)
   } finally {
     await destroyPdf(pdf)
   }
@@ -361,12 +366,26 @@ async function openPdfUrl(
   }
   return pdfjsLib.getDocument({
     ...optionsWithAssets,
-    // Range requests let page 1 render before the rest of a large PDF downloads.
+    // Non-linearized magazines keep the xref at the end of the file, so a
+    // streaming read cannot paint page 1 until the whole download finishes.
+    // Ranges fetch just the objects each page needs. Skip the background
+    // full-file fetch so those ranges are not competing for bandwidth.
     disableStream: true,
+    disableAutoFetch: true,
     withCredentials: true,
-    rangeChunkSize: 256 * 1024,
+    rangeChunkSize: 1024 * 1024,
     ...(httpHeaders && Object.keys(httpHeaders).length > 0 ? { httpHeaders } : {}),
   }).promise
+}
+
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve())
+      return
+    }
+    setTimeout(resolve, 0)
+  })
 }
 
 /** Paint pages as they render instead of waiting for the whole issue. */

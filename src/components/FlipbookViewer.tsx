@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import { DEFAULT_BRANDING, DEFAULT_LEAD_CAPTURE, DEFAULT_MONETIZATION, DEFAULT_P
 import { brandingScopeStyle } from '../lib/branding'
 import { createStripeCheckout, getShareUrl } from '../lib/api'
 import { useFlipbookAnalytics } from '../hooks/useFlipbookAnalytics'
+import { READER_PAGE_PLACEHOLDER } from '../lib/readerPageCache'
 import { useFlipbookZoom } from '../hooks/useFlipbookZoom'
 import { usePageTurnSound } from '../hooks/usePageTurnSound'
 import { FlipbookControls } from './FlipbookControls'
@@ -422,6 +424,50 @@ export function FlipbookViewer({
   } = useFlipbookZoom(bookWidth, height, viewportWidth, viewportHeight)
   const layoutMode = !layoutSpread ? 'single' : isCoverOrBack ? 'cover' : 'spread'
   const bookKey = `${layoutMode}-${width}-${height}-${totalPages}`
+  const fillPagesInPlace = mode !== 'editor'
+  const revealedPages = useRef(new Set<number>())
+
+  const pageSrc = useCallback(
+    (index: number, src: string) => {
+      if (!src || src.startsWith('data:')) return src
+      const near = Math.abs(index - (currentPage - 1)) <= 3
+      if (near || revealedPages.current.has(index)) return src
+      return READER_PAGE_PLACEHOLDER
+    },
+    [currentPage],
+  )
+
+  useLayoutEffect(() => {
+    if (!fillPagesInPlace) return
+    visibleImages.forEach((src, index) => {
+      if (!src || src.startsWith('data:')) return
+      if (Math.abs(index - (currentPage - 1)) <= 3) revealedPages.current.add(index)
+    })
+    const root = stageRef.current
+    if (!root) return
+    const pageNodes = root.querySelectorAll<HTMLElement>('[data-page-index]')
+    pageNodes.forEach((page) => {
+      const index = Number(page.dataset.pageIndex)
+      const src = visibleImages[index]
+      if (!src) return
+      const next = pageSrc(index, src)
+      const img = page.querySelector<HTMLImageElement>('img[data-page-image]')
+      if (!img || img.getAttribute('src') === next) return
+      img.src = next
+    })
+  }, [fillPagesInPlace, pageSrc, visibleImages])
+
+  useEffect(() => {
+    const start = Math.max(0, currentPage - 1)
+    for (let index = start; index < Math.min(visibleImages.length, start + 5); index += 1) {
+      const src = visibleImages[index]
+      if (!src || src.startsWith('data:')) continue
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = src
+    }
+  }, [currentPage, visibleImages])
+
   const { trackPageView, trackLinkClick, trackVideoPlay, trackPaywallImpression, trackPaywallClick, trackLeadCaptureImpression, trackLeadCaptureSubmit } =
     useFlipbookAnalytics(flipbookId, mode)
   const publicPathId = sharePathId || flipbookId
@@ -771,13 +817,13 @@ export function FlipbookViewer({
       visibleImages.map((src, index) => (
         <FlipbookPage
           key={index}
-          src={src}
+          src={fillPagesInPlace ? pageSrc(index, src) : src}
           pageNumber={index + 1}
           pageIndex={index}
           spreadSpine={spreadSpineForPage(index, totalPages, layoutSpread)}
         />
       )),
-    [visibleImages, totalPages, layoutSpread],
+    [fillPagesInPlace, layoutSpread, pageSrc, totalPages, visibleImages],
   )
 
   const overlaysOnCurrentPage =

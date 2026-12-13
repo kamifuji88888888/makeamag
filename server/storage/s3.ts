@@ -35,6 +35,14 @@ function coverMetaSidecar(id: string) {
   return `flipbooks/${id}/cover-meta.json`
 }
 
+function pageFileKey(id: string, version: number, name: string) {
+  return `flipbooks/${id}/pages/${version}/${name}`
+}
+
+function pagePrefix(id: string) {
+  return `flipbooks/${id}/pages/`
+}
+
 function nodeStreamFromS3Body(body: unknown): Readable {
   if (body instanceof Readable) return body
   const mixin = body as { transformToWebStream?: () => ReadableStream<Uint8Array> }
@@ -61,6 +69,29 @@ export function createS3Storage(): StorageProvider {
   })
 
   const signedUrlTtl = Number(process.env.S3_SIGNED_URL_TTL ?? 3600)
+
+  async function deletePrefix(prefix: string) {
+    let continuationToken: string | undefined
+    do {
+      const response = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        }),
+      )
+      for (const item of response.Contents ?? []) {
+        if (!item.Key) continue
+        await client.send(
+          new DeleteObjectCommand({
+            Bucket: bucket,
+            Key: item.Key,
+          }),
+        )
+      }
+      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined
+    } while (continuationToken)
+  }
 
   return {
     async savePdf(id, buffer) {
@@ -212,6 +243,7 @@ export function createS3Storage(): StorageProvider {
         coverKey(id),
         coverMetaSidecar(id),
       ]
+      await deletePrefix(pagePrefix(id))
 
       for (const key of keys) {
         try {
@@ -335,6 +367,62 @@ export function createS3Storage(): StorageProvider {
       } catch {
         return null
       }
+    },
+
+    async savePageFile(id, version, name, buffer, contentType) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: pageFileKey(id, version, name),
+          Body: buffer,
+          ContentType: contentType,
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+      )
+    },
+
+    async readPageFile(id, version, name) {
+      try {
+        const response = await client.send(
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: pageFileKey(id, version, name),
+          }),
+        )
+        const bytes = await response.Body?.transformToByteArray()
+        if (!bytes) return null
+        return {
+          buffer: Buffer.from(bytes),
+          contentType: response.ContentType || (name.endsWith('.json') ? 'application/json' : 'image/jpeg'),
+        }
+      } catch {
+        return null
+      }
+    },
+
+    async deleteOtherPageVersions(id, keepVersion) {
+      const prefix = pagePrefix(id)
+      const keep = `${prefix}${keepVersion}/`
+      let continuationToken: string | undefined
+      do {
+        const response = await client.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: prefix,
+            ContinuationToken: continuationToken,
+          }),
+        )
+        for (const item of response.Contents ?? []) {
+          if (!item.Key || item.Key.startsWith(keep)) continue
+          await client.send(
+            new DeleteObjectCommand({
+              Bucket: bucket,
+              Key: item.Key,
+            }),
+          )
+        }
+        continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined
+      } while (continuationToken)
     },
 
     async deleteCover(id) {

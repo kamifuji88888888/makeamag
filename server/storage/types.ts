@@ -28,4 +28,7 @@ export interface StorageProvider {
   saveCover(id: string, buffer: Buffer, contentType: string): Promise<string>
   readCover(id: string): Promise<LogoAsset | null>
   deleteCover(id: string): Promise<void>
+  savePageFile(id: string, version: number, name: string, buffer: Buffer, contentType: string): Promise<void>
+  readPageFile(id: string, version: number, name: string): Promise<LogoAsset | null>
+  deleteOtherPageVersions(id: string, keepVersion: number): Promise<void>
 }

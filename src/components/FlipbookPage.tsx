@@ -42,11 +42,12 @@ export const FlipbookPage = forwardRef<HTMLDivElement, FlipbookPageProps>(
     const pagePanels = popUpPanels.filter((panel) => panel.pageIndex === pageIndex)
 
     return (
-      <div ref={ref} className="flipbook-page relative" data-density="soft">
+      <div ref={ref} className="flipbook-page relative" data-density="soft" data-page-index={pageIndex}>
         <img
           src={src}
           alt={`Page ${pageNumber}`}
           draggable={false}
+          data-page-image=""
           data-spine={spreadSpine ?? undefined}
         />
         {pageLinks.map((hotspot) => (
