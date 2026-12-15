@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'makeamag.pageTurnVolume'
-/** Matches the previous fixed level, with room to turn it up. */
-const DEFAULT_PERCENT = 25
-const MAX_GAIN = 0.3
+/** 50% of the slider matches the original flip. 100% is half the previous maximum. */
+export const PAGE_TURN_DEFAULT_PERCENT = 50
+const MAX_GAIN = 0.15
 
 export interface PageTurnVolume {
   percent: number
@@ -11,19 +11,19 @@ export interface PageTurnVolume {
 }
 
 function clampPercent(value: number) {
-  if (!Number.isFinite(value)) return DEFAULT_PERCENT
+  if (!Number.isFinite(value)) return PAGE_TURN_DEFAULT_PERCENT
   return Math.min(100, Math.max(0, Math.round(value)))
 }
 
 export function readPageTurnVolume(): PageTurnVolume {
-  const fallback = { percent: DEFAULT_PERCENT, restore: DEFAULT_PERCENT }
+  const fallback = { percent: PAGE_TURN_DEFAULT_PERCENT, restore: PAGE_TURN_DEFAULT_PERCENT }
   if (typeof window === 'undefined') return fallback
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as { percent?: number; restore?: number }
-    const percent = clampPercent(parsed.percent ?? DEFAULT_PERCENT)
-    const restore = clampPercent(parsed.restore ?? DEFAULT_PERCENT) || DEFAULT_PERCENT
+    const percent = clampPercent(parsed.percent ?? PAGE_TURN_DEFAULT_PERCENT)
+    const restore = clampPercent(parsed.restore ?? PAGE_TURN_DEFAULT_PERCENT) || PAGE_TURN_DEFAULT_PERCENT
     return { percent, restore }
   } catch {
     return fallback
@@ -45,7 +45,7 @@ export function usePageTurnVolume() {
   const setPercent = useCallback((percent: number) => {
     setValue((prev) => {
       const nextPercent = clampPercent(percent)
-      const restore = nextPercent > 0 ? nextPercent : prev.restore || DEFAULT_PERCENT
+      const restore = nextPercent > 0 ? nextPercent : prev.restore || PAGE_TURN_DEFAULT_PERCENT
       const next = { percent: nextPercent, restore }
       writePageTurnVolume(next)
       return next

@@ -29,7 +29,7 @@ import { createStripeCheckout, getShareUrl } from '../lib/api'
 import { useFlipbookAnalytics } from '../hooks/useFlipbookAnalytics'
 import { READER_PAGE_PLACEHOLDER } from '../lib/readerPageCache'
 import { useFlipbookZoom } from '../hooks/useFlipbookZoom'
-import { usePageTurnSound, usePageTurnVolume } from '../hooks/usePageTurnSound'
+import { PAGE_TURN_DEFAULT_PERCENT, usePageTurnSound, usePageTurnVolume } from '../hooks/usePageTurnSound'
 import { FlipbookControls } from './FlipbookControls'
 import { FlipbookOverlayProvider } from './FlipbookOverlayContext'
 import { FlipbookPage } from './FlipbookPage'
@@ -977,7 +977,7 @@ export function FlipbookViewer({
                   setPageTurnVolume(0)
                   return
                 }
-                const next = pageTurnRestore || 25
+                const next = pageTurnRestore || PAGE_TURN_DEFAULT_PERCENT
                 setPageTurnVolume(next)
                 play(next)
               }}
